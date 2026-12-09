@@ -28,3 +28,10 @@ wob-lit run ../wob_literature --paper pataky_2025_hiit_vs_rt_individual --distri
 # 4. Deliberately compile a candidate priors.yaml for human inspection (never automatic!):
 wob-lit compile-priors ../wob_literature --out ./candidate_priors.yaml
 ```
+
+## License
+
+Copyright © Paul Costea (`CosteaPaul`).
+
+Licensed under the **GNU Affero General Public License v3.0 (`AGPL-3.0-only`)** — see [`LICENSE`](./LICENSE). For commercial licensing inquiries, contact Paul Costea via [GitHub (`@CosteaPaul`)](https://github.com/CosteaPaul). See [`CONTRIBUTING.md`](./CONTRIBUTING.md) for contributor licensing terms.
+

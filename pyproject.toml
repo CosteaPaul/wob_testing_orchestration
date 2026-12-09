@@ -7,6 +7,7 @@ name = "wob-testing-orchestration"
 version = "0.1.0"
 description = "Literature schema linter, empirical referee runner, scorecard & catalog generator, and deliberate prior compiler for wob-human-physiology."
 readme = "README.md"
+license = {text = "AGPL-3.0-only"}
 requires-python = ">=3.10"
 dependencies = [
     "wob-human-physiology>=0.1.0",
