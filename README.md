@@ -1,3 +1,5 @@
+> **🐝 Want to play around with the models in your browser (no setup needed)? Check out [webofbees.com](https://webofbees.com)** — run the live [Adaptation Apps](https://webofbees.com/adaptations/) or spin up a live Marimo sandbox with your own AI.
+
 # `wob_testing_orchestration`
 
 The **Empirical Referee & Multi-Repo Literature Harness (`wob-lit`)** for [`wob_human_physiology`](https://github.com/CosteaPaul/wob_human_physiology).
