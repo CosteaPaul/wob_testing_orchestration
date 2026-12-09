@@ -1,0 +1,30 @@
+# `wob_testing_orchestration`
+
+The **Empirical Referee & Multi-Repo Literature Harness (`wob-lit`)** for [`wob_human_physiology`](https://github.com/CosteaPaul/wob_human_physiology).
+
+## Why This Exists
+
+Separating the mechanistic ODEs (`wob_human_physiology`), the referee rules (`wob_testing_orchestration`), and the empirical paper packs (`wob_literature`, plus any domain-specific `wob_lit_*` packs) enforces scientific honesty via repository boundaries:
+
+1. **Literature PRs cannot alter `models/*.ant` or `models/priors.yaml`:** Debates over study extraction, sample sizes, biopsy assays, or `study_quality` (`standard` / `low` / `trash`) stay inside literature repos.
+2. **Model PRs cannot quietly relax `numbers.yaml` confidence intervals:** `wob-lit` evaluates `wob_human_physiology` across `1..N` pinned literature packs and tracks **Passing**, **Newly Resolved**, **Open Compression Targets**, and **Regressions**.
+3. ** Scales cleanly to 100k+ papers:** Enforces strict text-only `<paper_id>/` isolation (blocking `.pdf`, binary, and oversized files) and compiles compact `literature_catalog.json` indexes and deliberate candidate `priors.yaml` artifacts.
+
+## CLI Usage (`wob-lit`)
+
+```bash
+# 1. Lint schema, folder structure, and anti-bloat rules across 1..N literature repos:
+wob-lit lint ../wob_literature
+
+# 2. Run checks against the installed wob-human-physiology and generate REPORT.md + scorecard:
+wob-lit run ../wob_literature \
+  --report ../wob_literature/REPORT.md \
+  --scorecard ./scorecard.json \
+  --catalog ./literature_catalog.json
+
+# 3. Run including Monte Carlo PIT Kolmogorov-Smirnov calibration suites:
+wob-lit run ../wob_literature --paper pataky_2025_hiit_vs_rt_individual --distributional
+
+# 4. Deliberately compile a candidate priors.yaml for human inspection (never automatic!):
+wob-lit compile-priors ../wob_literature --out ./candidate_priors.yaml
+```

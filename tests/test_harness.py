@@ -1,0 +1,121 @@
+"""Unit tests for the `wob-lit` schema linter, discrepancy runner, catalog, and prior compiler."""
+
+import json
+from pathlib import Path
+import yaml
+
+from wob_testing.cli import main as wob_lit_main
+from wob_testing.schema import lint_paper_dir
+
+
+def _make_paper(
+    base_dir: Path,
+    paper_id: str,
+    passed: bool = True,
+    open_discrepancy: bool = False,
+) -> Path:
+    pdir = base_dir / "papers" / paper_id
+    pdir.mkdir(parents=True)
+    (pdir / "paper.md").write_text(
+        f"# {paper_id}\n\n## Verbatim Abstract\n\nSynthetic test abstract.\n",
+        encoding="utf-8",
+    )
+    meta = {
+        "paper_id": paper_id,
+        "title": f"Title {paper_id}",
+        "authors": "Doe J",
+        "year": 2025,
+        "journal": "J Appl Physiol",
+        "doi": "10.1000/test",
+        "url": "https://doi.org/10.1000/test",
+        "human_verified": True,
+        "parameters": {
+            "vo2_check": {
+                "model_params": ["VO2max_rel"],
+                "reported_value": 52.8,
+                "reported_se": 1.2,
+                "unit": "mL/kg/min",
+                "confidence_interval": [45.0, 60.0],
+                "description": "Synthetic check",
+            }
+        },
+        "observations": [
+            {
+                "param": "VO2max_rel",
+                "unit": "mL/kg/min",
+                "mean": 52.5,
+                "sd": 6.0,
+                "n": 20,
+                "stratum": {"sex": "M", "age_range": [20, 35], "fitness_cohort": "recreationally_active"},
+            }
+        ],
+    }
+    if open_discrepancy:
+        meta["model_discrepancy"] = {"status": "open", "notes": "Known open mechanistic compression target"}
+    (pdir / "numbers.yaml").write_text(yaml.safe_dump(meta, sort_keys=False), encoding="utf-8")
+
+    (pdir / "test_paper.py").write_text(
+        "from wob_physio import resolve_prior\n"
+        "def run_checks(r=None):\n"
+        "    pr = resolve_prior('VO2max_rel', sex='M', age_yr=25, fitness_cohort='recreationally_active')\n"
+        f"    ok = {passed!r} and (pr is not None)\n"
+        "    return [{'paper_id': 'x', 'param_key': 'vo2_check', 'model_param': 'VO2max_rel', "
+        "'model_value': pr.mean, 'reported_value': 52.8, 'reported_se': 1.2, "
+        "'ci_min': 45.0, 'ci_max': 60.0, 'unit': 'mL/kg/min', 'passed': ok}]\n",
+        encoding="utf-8",
+    )
+    return pdir
+
+
+def test_lint_blocks_pdf_bloat_and_antimony_files(tmp_path: Path):
+    pdir = _make_paper(tmp_path, "doe_2025_clean")
+    assert lint_paper_dir(pdir, strict_abstract=True).ok
+
+    (pdir / "fulltext.pdf").write_bytes(b"%PDF-1.4")
+    (pdir / "hack.ant").write_text("model x() end", encoding="utf-8")
+    res = lint_paper_dir(pdir)
+    assert not res.ok
+    assert len(res.errors) == 2
+
+
+def test_runner_distinguishes_open_discrepancy_vs_regression(tmp_path: Path):
+    pack_a = tmp_path / "pack_a"
+    pack_b = tmp_path / "pack_b"
+    _make_paper(pack_a, "alpha_2025_pass", passed=True)
+    _make_paper(pack_b, "beta_2025_open_target", passed=False, open_discrepancy=True)
+
+    report_md = tmp_path / "REPORT.md"
+    scorecard_json = tmp_path / "scorecard.json"
+    catalog_json = tmp_path / "catalog.json"
+
+    rc = wob_lit_main([
+        "run", str(pack_a), str(pack_b),
+        "--report", str(report_md),
+        "--scorecard", str(scorecard_json),
+        "--catalog", str(catalog_json),
+    ])
+    assert rc == 0
+    sc = json.loads(scorecard_json.read_text(encoding="utf-8"))
+    assert sc["counts"]["passed"] == 1
+    assert sc["counts"]["open_discrepancy"] == 1
+    assert sc["counts"]["regression"] == 0
+    assert report_md.is_file() and "OPEN TARGET" in report_md.read_text(encoding="utf-8")
+    assert len(json.loads(catalog_json.read_text(encoding="utf-8"))) == 2
+
+    # Adding an unflagged failing paper triggers a non-zero regression exit code
+    _make_paper(pack_b, "gamma_2025_broken", passed=False, open_discrepancy=False)
+    rc_fail = wob_lit_main(["run", str(pack_a), str(pack_b)])
+    assert rc_fail == 1
+
+
+def test_compile_candidate_priors_cli(tmp_path: Path):
+    pack = tmp_path / "pack"
+    _make_paper(pack, "doe_2025_obs", passed=True)
+    out_yaml = tmp_path / "candidate_priors.yaml"
+
+    rc = wob_lit_main(["compile-priors", str(pack), "--out", str(out_yaml)])
+    assert rc == 0
+    doc = yaml.safe_load(out_yaml.read_text(encoding="utf-8"))
+    assert "paper_id" not in out_yaml.read_text(encoding="utf-8")
+    leaf = doc["parameters"]["VO2max_rel"]["leaf_priors"][0]
+    assert leaf["interval_95"][0] < leaf["mean"] < leaf["interval_95"][1]

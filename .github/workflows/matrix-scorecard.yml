@@ -1,0 +1,60 @@
+name: Matrix Scorecard & Harness Tests
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  harness-unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout wob_human_physiology
+        uses: actions/checkout@v4
+        with:
+          repository: CosteaPaul/wob_human_physiology
+          path: wob_human_physiology
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install packages & run harness tests
+        run: |
+          python -m pip install --upgrade pip
+          pip install ./wob_human_physiology
+          pip install -e .
+          pytest
+
+  literature-scorecard:
+    needs: harness-unit-tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: CosteaPaul/wob_human_physiology
+          path: wob_human_physiology
+      - uses: actions/checkout@v4
+        with:
+          repository: CosteaPaul/wob_literature
+          path: wob_literature
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run wob-lit lint & full scorecard
+        run: |
+          pip install ./wob_human_physiology ./
+          wob-lit lint ./wob_literature
+          wob-lit run ./wob_literature --report ./REPORT.md --scorecard ./scorecard.json --catalog ./literature_catalog.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: empirical-scorecard
+          path: |
+            REPORT.md
+            scorecard.json
+            literature_catalog.json

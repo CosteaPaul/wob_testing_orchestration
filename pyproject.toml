@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wob-testing-orchestration"
+version = "0.1.0"
+description = "Literature schema linter, empirical referee runner, scorecard & catalog generator, and deliberate prior compiler for wob-human-physiology."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "wob-human-physiology>=0.1.0",
+    "PyYAML>=6.0",
+    "numpy>=1.26",
+    "scipy>=1.11",
+    "pandas>=2.0",
+    "pytest>=8.0",
+]
+
+[project.scripts]
+wob-lit = "wob_testing.cli:main"
+
+[tool.setuptools]
+packages = ["wob_testing"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
