@@ -12,6 +12,13 @@ Separating the mechanistic ODEs (`wob_human_physiology`), the referee rules (`wo
 2. **Model PRs cannot quietly relax `numbers.yaml` confidence intervals:** `wob-lit` evaluates `wob_human_physiology` across `1..N` pinned literature packs and tracks **Passing**, **Newly Resolved**, **Open Compression Targets**, and **Regressions**.
 3. ** Scales cleanly to 100k+ papers:** Enforces strict text-only `<paper_id>/` isolation (blocking `.pdf`, binary, and oversized files) and compiles compact `literature_catalog.json` indexes and deliberate candidate `priors.yaml` artifacts.
 
+Paper status includes quantitative and structural checks. Unexpected exceptions are
+regressions even for a paper with a known discrepancy; an assertion failure on a known
+open target remains open. Distributional checks run only with `--distributional`.
+Catalogs are optional generated reports, not model inputs.
+Open-target tracking is currently paper-level: inspect its failed checks and errors
+for additional failures rather than assuming they were all previously known.
+
 ## CLI Usage (`wob-lit`)
 
 ```bash

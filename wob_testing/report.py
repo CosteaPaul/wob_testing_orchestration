@@ -27,7 +27,15 @@ def build_scorecard(outcomes: Sequence[PaperRunOutcome]) -> Dict[str, Any]:
         "counts": counts,
         "regressions": [o.paper_id for o in outcomes if o.status == "regression"],
         "open_discrepancies": [
-            {"paper_id": o.paper_id, "note": o.discrepancy_note, "error": o.error_message}
+            {
+                "paper_id": o.paper_id,
+                "note": o.discrepancy_note,
+                "error": o.error_message,
+                "failed_parameters": [r.get("param_key") or "unknown" for r in o.records if not r.get("passed", False)],
+                "failed_structural_checks": [
+                    r.get("constraint_id") or "unknown" for r in o.structural_records if not r.get("passed", False)
+                ],
+            }
             for o in outcomes
             if o.status == "open_discrepancy"
         ],
@@ -88,6 +96,8 @@ def generate_markdown_report(
         f"(`{c['resolved_discrepancy']}` newly resolved discrepancies)",
         f"- **Tracked Open Compression Targets:** `{c['open_discrepancy']}`",
         f"- **Unexpected Regressions:** `{c['regression']}`",
+        "- Distributional checks are optional (`--distributional`); their results are not detailed here.",
+        "- Open-target status is paper-level and does not distinguish new failures within an already-open paper.",
         "",
         "## 1. Literature Sources & Validation Status",
         "",
@@ -106,7 +116,11 @@ def generate_markdown_report(
         m = o.meta
         hv = "✅" if m.get("human_verified") else "⏳"
         sq = (m.get("study_quality") or {}).get("confidence", "standard")
-        note = o.discrepancy_note or o.error_message or ""
+        failed_constraints = [
+            str(sr.get("constraint_id", "unnamed structural check"))
+            for sr in o.structural_records if not sr.get("passed", False)
+        ]
+        note = "; ".join(filter(None, (o.error_message, ", ".join(failed_constraints), o.discrepancy_note)))
         note_clean = str(note).replace("\n", " ").replace("|", "/")[:140]
         lines.append(
             f"| [`{o.paper_id}`]({paper_link_prefix}/{o.paper_id}/paper.md) "

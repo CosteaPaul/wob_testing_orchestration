@@ -119,3 +119,41 @@ def test_compile_candidate_priors_cli(tmp_path: Path):
     assert "paper_id" not in out_yaml.read_text(encoding="utf-8")
     leaf = doc["parameters"]["VO2max_rel"]["leaf_priors"][0]
     assert leaf["interval_95"][0] < leaf["mean"] < leaf["interval_95"][1]
+
+
+def test_structural_failures_and_unexpected_errors_are_not_hidden(tmp_path: Path):
+    pdir = _make_paper(tmp_path, "alpha_2025_structural")
+    with (pdir / "test_paper.py").open("a", encoding="utf-8") as f:
+        f.write("def run_structural_checks(r=None):\n    return [{'constraint_id': 'structure', 'passed': False}]\n")
+    scorecard = tmp_path / "scorecard.json"
+    assert wob_lit_main(["run", str(tmp_path), "--scorecard", str(scorecard)]) == 1
+    assert json.loads(scorecard.read_text())["regressions"] == ["alpha_2025_structural"]
+
+    meta_path = pdir / "numbers.yaml"
+    meta = yaml.safe_load(meta_path.read_text())
+    meta["model_discrepancy"] = {"status": "open", "notes": "Known failure"}
+    meta_path.write_text(yaml.safe_dump(meta), encoding="utf-8")
+    assert wob_lit_main(["run", str(tmp_path), "--scorecard", str(scorecard)]) == 0
+    open_scorecard = json.loads(scorecard.read_text())
+    assert open_scorecard["counts"]["open_discrepancy"] == 1
+    assert open_scorecard["open_discrepancies"][0]["failed_structural_checks"] == ["structure"]
+
+    with (pdir / "test_paper.py").open("a", encoding="utf-8") as f:
+        f.write("def run_structural_checks(r=None):\n    raise KeyError('missing state')\n")
+    assert wob_lit_main(["run", str(tmp_path), "--scorecard", str(scorecard)]) == 1
+    assert json.loads(scorecard.read_text())["regressions"] == ["alpha_2025_structural"]
+
+
+def test_distributional_assertion_changes_status_when_requested(tmp_path: Path):
+    pdir = _make_paper(tmp_path, "alpha_2025_distribution")
+    with (pdir / "test_paper.py").open("a", encoding="utf-8") as f:
+        f.write("def run_distributional_checks():\n    raise AssertionError('PIT failed')\n")
+    assert wob_lit_main(["run", str(tmp_path)]) == 0
+    assert wob_lit_main(["run", str(tmp_path), "--distributional"]) == 1
+
+
+def test_empty_structural_results_are_errors(tmp_path: Path):
+    pdir = _make_paper(tmp_path, "alpha_2025_empty", open_discrepancy=True)
+    with (pdir / "test_paper.py").open("a", encoding="utf-8") as f:
+        f.write("def run_structural_checks(r=None):\n    return []\n")
+    assert wob_lit_main(["run", str(tmp_path)]) == 1

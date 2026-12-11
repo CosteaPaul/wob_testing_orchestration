@@ -64,6 +64,7 @@ def run_literature_suite(
         structural: List[Dict[str, Any]] = []
         dist_res: Optional[Dict[str, Any]] = None
         err_msg: Optional[str] = None
+        unexpected_error = False
 
         try:
             r.resetAll()
@@ -75,7 +76,9 @@ def run_literature_suite(
 
             if hasattr(mod, "run_structural_checks"):
                 r.resetAll()
-                raw_struct = mod.run_structural_checks(r=r) or []
+                raw_struct = mod.run_structural_checks(r=r)
+                if not raw_struct:
+                    raise ValueError("Structural checks returned no results")
                 structural = [
                     sr if isinstance(sr, dict)
                     else {"constraint_id": str(sr[0]), "passed": bool(sr[1]), "observed": str(sr[2])}
@@ -84,20 +87,25 @@ def run_literature_suite(
 
             if run_distributional and hasattr(mod, "run_distributional_checks"):
                 dist_res = mod.run_distributional_checks()
+                if not isinstance(dist_res, dict):
+                    raise ValueError("Distributional checks must return a result dictionary")
         except Exception as exc:
             err_msg = f"{type(exc).__name__}: {exc}"
             tb_short = "".join(traceback.format_exception_only(type(exc), exc)).strip()
             err_msg = tb_short
+            unexpected_error = not isinstance(exc, AssertionError)
 
         all_recs_pass = (
             err_msg is None
             and len(records) > 0
             and all(bool(rec.get("passed", False)) for rec in records)
+            and all(bool(rec.get("passed", False)) for rec in structural)
+            and (dist_res is None or bool(dist_res.get("passed", True)))
         )
 
         if all_recs_pass:
             status = "resolved_discrepancy" if is_known_open else "passed"
-        elif is_known_open:
+        elif is_known_open and not unexpected_error:
             status = "open_discrepancy"
         else:
             status = "regression"

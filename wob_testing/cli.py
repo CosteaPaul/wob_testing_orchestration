@@ -74,11 +74,24 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         for o in outcomes:
             if o.status == "regression":
-                print(f"  [REGRESSION]  {o.paper_id}: {o.error_message or 'check failed'}", file=sys.stderr)
+                failed_constraints = [
+                    str(s.get("constraint_id", "unnamed structural check"))
+                    for s in o.structural_records if not s.get("passed", False)
+                ]
+                detail = o.error_message or ", ".join(failed_constraints) or "check failed"
+                print(f"  [REGRESSION]  {o.paper_id}: {detail}", file=sys.stderr)
             elif o.status == "resolved_discrepancy":
                 print(f"  [RESOLVED!]   {o.paper_id}: previously open discrepancy now passes!")
             elif o.status == "open_discrepancy":
-                print(f"  [OPEN TARGET] {o.paper_id}: {o.discrepancy_note or o.error_message}")
+                print(f"  [OPEN TARGET] {o.paper_id}: {o.discrepancy_note or 'check failed'}")
+                if o.error_message:
+                    print(f"    {o.error_message}")
+                for rec in o.records:
+                    if not rec.get("passed", False):
+                        print(f"    Failed parameter: {rec.get('param_key', 'unknown')}")
+                for rec in o.structural_records:
+                    if not rec.get("passed", False):
+                        print(f"    Failed structural check: {rec.get('constraint_id', 'unknown')}")
 
         if args.cmd == "build-catalog":
             write_json(build_literature_catalog(outcomes), args.out)
