@@ -10,7 +10,7 @@ from typing import Dict, List, Sequence
 from scipy.stats import norm
 import yaml
 
-from wob_physio import AGE_GROUPS, Observation, age_to_group, build_leaf_priors
+from wob_physio import Observation, build_leaf_priors
 from wob_testing.schema import discover_paper_dirs
 
 _Z95 = float(norm.ppf(0.975))
@@ -32,9 +32,8 @@ def collect_observations(roots: Sequence[Path]) -> List[Observation]:
             st = raw.get("stratum") or {}
             age_rng = st.get("age_range")
             age_tuple = (float(age_rng[0]), float(age_rng[1])) if age_rng is not None else None
-            ag = st.get("age_group")
-            if ag is None and age_tuple is not None:
-                ag = age_to_group(0.5 * (age_tuple[0] + age_tuple[1]))
+            raw_z = st.get("fitness_z")
+            fz = float(raw_z) if raw_z not in (None, "all") else None
             obs.append(
                 Observation(
                     paper_id=paper_id,
@@ -45,8 +44,7 @@ def collect_observations(roots: Sequence[Path]) -> List[Observation]:
                     n=int(raw["n"]),
                     sex=str(st.get("sex", "all")),
                     age_range=age_tuple,
-                    age_group=str(ag) if ag is not None else None,
-                    fitness_cohort=str(st.get("fitness_cohort", "all")),
+                    fitness_z=fz,
                     condition=st.get("condition"),
                     quality=str(raw.get("quality", quality)).lower(),
                 )
@@ -59,11 +57,7 @@ def compile_candidate_priors(roots: Sequence[Path], output_path: Path) -> Dict[s
     obs = collect_observations(roots)
     params = sorted({o.param for o in obs if o.quality_weight > 0.0})
 
-    lines = ["schema_version: 1.1.0", "age_groups:"]
-    for ag, bounds in AGE_GROUPS.items():
-        lines.append(f"  {ag}: [{float(bounds[0]):.1f}, {float(bounds[1]):.1f}]")
-
-    lines.append("parameters:")
+    lines = ["schema_version: 3.0.0", "parameters:"]
     counts: Dict[str, int] = {}
     for param in params:
         leaves = build_leaf_priors(param, observations=obs)
@@ -80,9 +74,9 @@ def compile_candidate_priors(roots: Sequence[Path], output_path: Path) -> Dict[s
             sd = round(float(lp.sd_individual), 4)
             lo = round(float(lp.mean - _Z95 * lp.sd_individual), 4)
             hi = round(float(lp.mean + _Z95 * lp.sd_individual), 4)
+            z_out = parts["z"]
             lines.append(f"    - sex: {parts['sex']}")
-            lines.append(f"      age_group: {parts['age_group']}")
-            lines.append(f"      fitness_cohort: {parts['cohort']}")
+            lines.append(f"      fitness_z: {z_out if z_out == 'all' else float(z_out)}")
             lines.append(f"      mean: {mean}")
             lines.append(f"      sd: {sd}")
             lines.append(f"      interval_95: [{lo}, {hi}]")

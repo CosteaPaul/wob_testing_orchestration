@@ -46,7 +46,7 @@ def _make_paper(
                 "mean": 52.5,
                 "sd": 6.0,
                 "n": 20,
-                "stratum": {"sex": "M", "age_range": [20, 35], "fitness_cohort": "recreationally_active"},
+                "stratum": {"sex": "M", "age_range": [20, 35], "fitness_z": 1.0},
             }
         ],
     }
@@ -57,7 +57,7 @@ def _make_paper(
     (pdir / "test_paper.py").write_text(
         "from wob_physio import resolve_prior\n"
         "def run_checks(r=None):\n"
-        "    pr = resolve_prior('VO2max_rel', sex='M', age_yr=25, fitness_cohort='recreationally_active')\n"
+        "    pr = resolve_prior('VO2max_rel', sex='M', age_yr=25, fitness_z=1.0)\n"
         f"    ok = {passed!r} and (pr is not None)\n"
         "    return [{'paper_id': 'x', 'param_key': 'vo2_check', 'model_param': 'VO2max_rel', "
         "'model_value': pr.mean, 'reported_value': 52.8, 'reported_se': 1.2, "
