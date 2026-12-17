@@ -56,6 +56,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_run.add_argument("--model-commit", default=None, help="Git commit SHA of the evaluated model.")
     p_run.add_argument("--lit-repo", default="CosteaPaul/wob_literature", help="GitHub owner/repo for the literature pack.")
     p_run.add_argument("--lit-commit", default=None, help="Git commit SHA of the literature pack.")
+    p_run.add_argument("--cta-url", default=None, help="Optional external CTA URL for the site top navigation bar.")
+    p_run.add_argument("--cta-label", default=None, help="Optional external CTA label for the site top navigation bar.")
     p_run.add_argument(
         "--no-fail-on-regression",
         action="store_true",
@@ -72,6 +74,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_site.add_argument("--model-commit", default=None, help="Git commit SHA of the evaluated model.")
     p_site.add_argument("--lit-repo", default="CosteaPaul/wob_literature", help="GitHub owner/repo for the literature pack.")
     p_site.add_argument("--lit-commit", default=None, help="Git commit SHA of the literature pack.")
+    p_site.add_argument("--cta-url", default=None, help="Optional external CTA URL for the site top navigation bar.")
+    p_site.add_argument("--cta-label", default=None, help="Optional external CTA label for the site top navigation bar.")
 
     p_cat = sub.add_parser("build-catalog", help="Run suite and write compact literature_catalog.json.")
     p_cat.add_argument("paths", nargs="+", type=Path, help="One or more literature repo/pack paths.")
@@ -186,6 +190,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 model_commit=model_commit,
                 lit_commit=lit_commit,
                 distributional=dist_data,
+                cta_url=args.cta_url,
+                cta_label=args.cta_label,
             )
             print(f"Wrote static evidence site -> {idx}")
         if c["regression"] > 0 and not getattr(args, "no_fail_on_regression", False):
@@ -206,6 +212,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             model_commit=args.model_commit,
             lit_commit=args.lit_commit,
             distributional=dist_data,
+            cta_url=args.cta_url,
+            cta_label=args.cta_label,
         )
         print(f"Wrote static evidence site -> {idx}")
         return 0

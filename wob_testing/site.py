@@ -231,438 +231,61 @@ footer {
 """
 
 
-def _render_nav_html(model_name: str, active: str) -> str:
+def _render_nav_html(
+    model_name: str,
+    active: str,
+    *,
+    has_home: bool = False,
+    cta_url: Optional[str] = None,
+    cta_label: Optional[str] = None,
+) -> str:
     def cls(name: str) -> str:
         return "nav-link active" if active == name else "nav-link"
 
+    brand_href = "./index.html" if has_home else "./evidence.html"
+    home_link = f'<a class="{cls("home")}" href="./index.html">Guide &amp; Overview</a>\n      ' if has_home else ""
+    cta_link = (
+        f'\n      <a class="nav-cta" href="{cta_url}" target="_blank" rel="noopener">{cta_label or cta_url}</a>'
+        if cta_url
+        else ""
+    )
+
     return f"""<nav class="topnav" aria-label="Primary">
   <div class="topnav-inner">
-    <a class="brand" href="./index.html">🐝 {model_name}</a>
+    <a class="brand" href="{brand_href}">🐝 {model_name}</a>
     <div class="nav-links">
-      <a class="{cls('home')}" href="./index.html">Guide &amp; Overview</a>
-      <a class="{cls('evidence')}" href="./evidence.html">Evidence Dashboard</a>
-      <a class="{cls('distributional')}" href="./distributional.html">Individual Variation (MC)</a>
-      <a class="nav-cta" href="https://webofbees.com" target="_blank" rel="noopener">Play on webofbees.com ↗</a>
+      {home_link}<a class="{cls('evidence')}" href="./evidence.html">Evidence Dashboard</a>
+      <a class="{cls('distributional')}" href="./distributional.html">Individual Variation (MC)</a>{cta_link}
     </div>
   </div>
 </nav>"""
 
 
-def _render_home_html(payload: Dict[str, Any]) -> str:
-    data_json = _safe_json_for_script(payload)
-    model_name = payload["meta"]["model_name"]
-    nav = _render_nav_html(model_name, "home")
+def _render_redirect_index_html(model_name: str) -> str:
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>{model_name} — Open Exercise Physiology Model</title>
-<style>
-{_SHARED_CSS}
-.hero {{
-  background: radial-gradient(circle at top right, rgba(245, 185, 66, 0.10), transparent 55%), var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  padding: 34px 32px;
-  margin-bottom: 24px;
-}}
-.hero-eyebrow {{
-  display: inline-flex; align-items: center; gap: 6px;
-  font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;
-  color: var(--accent); margin-bottom: 10px;
-}}
-.hero h1 {{
-  margin: 0 0 12px;
-  font-size: clamp(1.65rem, 3vw, 2.25rem);
-  line-height: 1.2;
-  letter-spacing: -0.025em;
-  max-width: 820px;
-}}
-.hero p {{
-  color: var(--muted);
-  font-size: 1.02rem;
-  max-width: 740px;
-  margin: 0 0 22px;
-}}
-.hero-actions {{ display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }}
-.stats {{
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 12px; margin-bottom: 34px;
-}}
-.stat-card {{
-  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
-  padding: 16px 18px;
-}}
-.stat-label {{ font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }}
-.stat-value {{ font-size: 1.7rem; font-weight: 700; margin-top: 4px; }}
-.stat-sub {{ font-size: 0.82rem; color: var(--muted); margin-top: 4px; line-height: 1.4; }}
-.section-head {{
-  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end;
-  gap: 12px; margin: 34px 0 16px;
-}}
-.section-head h2 {{ margin: 0; font-size: 1.35rem; letter-spacing: -0.015em; }}
-.section-head p {{ margin: 4px 0 0; color: var(--muted); font-size: 0.92rem; max-width: 720px; }}
-.system-grid {{
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-  gap: 14px;
-}}
-.system-card {{
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 18px 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  transition: border-color 0.15s ease;
-}}
-.system-card:hover {{ border-color: rgba(245,185,66,0.45); }}
-.system-top {{ display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }}
-.system-title {{ font-weight: 700; font-size: 1.02rem; display: flex; align-items: center; gap: 8px; }}
-.system-body {{ color: var(--muted); font-size: 0.89rem; margin: 0; flex: 1; }}
-.system-foot {{
-  display: flex; justify-content: space-between; align-items: center;
-  padding-top: 10px; border-top: 1px solid var(--border); font-size: 0.83rem;
-}}
-.spotlight-grid {{
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
-  gap: 14px;
-}}
-.spotlight-card {{
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 18px 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}}
-.spotlight-meta {{ color: var(--muted); font-size: 0.8rem; }}
-.spotlight-title {{ font-weight: 700; font-size: 0.98rem; line-height: 1.35; }}
-.spotlight-row {{
-  display: flex; justify-content: space-between; align-items: center; gap: 12px;
-  background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px;
-  padding: 10px 12px; font-size: 0.85rem;
-}}
-.spotlight-nums {{ display: flex; gap: 14px; align-items: baseline; flex-wrap: wrap; }}
-.next-grid {{
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 14px; margin-top: 16px;
-}}
-.next-card {{
-  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
-  padding: 20px; display: flex; flex-direction: column; gap: 8px;
-}}
-.next-card h3 {{ margin: 0; font-size: 1.02rem; }}
-.next-card p {{ margin: 0; color: var(--muted); font-size: 0.88rem; flex: 1; }}
-.principles {{
-  background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--accent);
-  border-radius: var(--radius); padding: 18px 22px; margin-top: 28px;
-}}
-.principles h3 {{ margin: 0 0 8px; font-size: 1rem; }}
-.principles ul {{ margin: 0; padding-left: 18px; color: var(--muted); font-size: 0.9rem; }}
-.principles li {{ margin-bottom: 6px; }}
-.provenance-mini {{
-  font-size: 0.8rem; color: var(--muted); display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
-}}
-.provenance-mini code {{ font-family: var(--mono); color: var(--text); font-size: 0.78rem; }}
-</style>
+<meta http-equiv="refresh" content="0; url=./evidence.html" />
+<title>{model_name} — Empirical Evidence</title>
 </head>
 <body>
-{nav}
-<div class="container">
-  <section class="hero">
-    <div class="hero-eyebrow">🐝 Open-Source Mechanistic Exercise Physiology</div>
-    <h1>One physiological model, tested continuously against real human training studies.</h1>
-    <p>
-      Most fitness apps use black-box scores or rules of thumb. <strong>{model_name}</strong> is a single
-      differential-equation model of how your heart, muscles, mitochondria, and energy systems respond to training —
-      continuously checked against primary sports-science papers, with every pass <em>and</em> every failure published openly.
-    </p>
-    <div class="hero-actions" id="hero-actions"></div>
-  </section>
-
-  <div class="stats" id="home-stats"></div>
-
-  <div class="section-head">
-    <div>
-      <h2>How the model works (no PhD required)</h2>
-      <p>
-        Instead of hard-coding separate formulas for "Zone 2" or "HIIT", training outcomes emerge from shared biology.
-        Click any system below to inspect the exact studies constraining it.
-      </p>
-    </div>
-    <a class="btn" href="./evidence.html">Browse all checks →</a>
-  </div>
-  <div class="system-grid" id="system-grid"></div>
-
-  <div class="section-head">
-    <div>
-      <h2>Model vs. real studies — live spotlights</h2>
-      <p>
-        Every number below is computed live from the current model commit against published human data — including studies where we still disagree.
-      </p>
-    </div>
-    <a class="btn" href="./evidence.html#tab-targets">See open discrepancies →</a>
-  </div>
-  <div class="spotlight-grid" id="spotlight-grid"></div>
-
-  <div class="principles">
-    <h3>Why we publish our failures on the front page</h3>
-    <ul>
-      <li><strong>No paper-specific hacks:</strong> Every study is simulated by the exact same physiology equations. When a paper breaks our model, we track it publicly as an <em>Open Target</em> instead of hiding it.</li>
-      <li><strong>Honest uncertainty, not fake precision:</strong> Two athletes doing the same plan respond differently. Our <a href="./distributional.html">Individual Variation (Monte Carlo)</a> report tests whether our predicted 95% spread matches real human biopsy and VO<sub>2max</sub> cohorts.</li>
-      <li><strong>Community-auditable:</strong> Papers marked ⏳ were extracted automatically and welcome human double-checking — every row in the Evidence Dashboard has a one-click <em>Misread?</em> link.</li>
-    </ul>
-  </div>
-
-  <div class="section-head">
-    <div>
-      <h2>Where to go next</h2>
-      <p>Read the receipts here, or jump into the interactive simulator when you want to experiment with your own training.</p>
-    </div>
-  </div>
-  <div class="next-grid">
-    <div class="next-card">
-      <h3>📊 Inspect the Evidence</h3>
-      <p>Filter all quantitative checks by physiological system, search any study or author, and see every open discrepancy.</p>
-      <a href="./evidence.html">Open Evidence Dashboard →</a>
-    </div>
-    <div class="next-card">
-      <h3>🎲 Individual Variation (MC)</h3>
-      <p>See how well our predicted athlete-to-athlete spread matches real individual responses across training cohorts.</p>
-      <a href="./distributional.html">Open Monte Carlo Report →</a>
-    </div>
-    <div class="next-card">
-      <h3>🧪 Play with the Model</h3>
-      <p>Want to test training blocks, explore athlete profiles, or run interactive simulations? Head over to the interactive app.</p>
-      <a href="https://webofbees.com" target="_blank" rel="noopener">Launch webofbees.com ↗</a>
-    </div>
-  </div>
-
-  <footer>
-    <div class="provenance-mini" id="home-provenance"></div>
-    <div id="home-footer-links"></div>
-  </footer>
-</div>
-
-<script id="wob-home-data" type="application/json">{data_json}</script>
-<script>
-const DATA = JSON.parse(document.getElementById("wob-home-data").textContent);
-const META = DATA.meta;
-const SC = DATA.scorecard;
-const CATALOG = DATA.catalog;
-const CONCEPTS = DATA.concepts;
-const DIST = DATA.distributional;
-
-function esc(s) {{
-  return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
-}}
-function shortSha(sha) {{ return sha ? String(sha).slice(0, 7) : "local"; }}
-function fmtNum(v) {{
-  if (v === null || v === undefined || v === "") return "—";
-  if (typeof v === "number") {{
-    if (Math.abs(v) >= 1000 || (Math.abs(v) > 0 && Math.abs(v) < 0.001)) return v.toExponential(2);
-    return Number(v.toPrecision(4)).toString();
-  }}
-  return String(v);
-}}
-function fmtFriendly(v, unit) {{
-  if (typeof v !== "number") return fmtNum(v);
-  if (unit === "fold_change") {{
-    const pct = (v - 1) * 100;
-    const sign = pct >= 0 ? "+" : "";
-    return `${{sign}}${{pct.toFixed(1)}}%`;
-  }}
-  if (unit === "%" || unit === "percent") return `${{fmtNum(v)}}%`;
-  return unit ? `${{fmtNum(v)}} ${{unit}}` : fmtNum(v);
-}}
-
-const modelUrl = `https://github.com/${{META.model_repo}}`;
-const litUrl = `https://github.com/${{META.lit_repo}}`;
-const totalChecks = CATALOG.reduce((acc, p) => acc + (p.records ? p.records.length : 0), 0);
-const c = SC.counts || {{}};
-const passing = (c.passed || 0) + (c.resolved_discrepancy || 0);
-const unverified = CATALOG.filter(p => !p.human_verified).length;
-
-document.getElementById("hero-actions").innerHTML = `
-  <a class="btn btn-accent" href="./evidence.html">Explore the Evidence (${{totalChecks}} checks) →</a>
-  <a class="btn" href="https://webofbees.com" target="_blank" rel="noopener">Play with the Model on webofbees.com ↗</a>
-  <a class="btn" href="${{modelUrl}}">Model Repo</a>
-  <a class="btn" href="${{litUrl}}">Literature Repo</a>
-`;
-
-document.getElementById("home-stats").innerHTML = `
-  <div class="stat-card">
-    <div class="stat-label">Studies Passing</div>
-    <div class="stat-value" style="color:var(--pass)">${{passing}} / ${{SC.total_papers}}</div>
-    <div class="stat-sub">Human studies matched by one shared set of equations (${{c.resolved_discrepancy || 0}} newly resolved).</div>
-  </div>
-  <div class="stat-card">
-    <div class="stat-label">Open Scientific Targets</div>
-    <div class="stat-value" style="color:var(--open)">${{c.open_discrepancy || 0}}</div>
-    <div class="stat-sub">Studies where the model still disagrees with reality — tracked openly.</div>
-  </div>
-  <div class="stat-card">
-    <div class="stat-label">Quantitative Checks</div>
-    <div class="stat-value">${{totalChecks}}</div>
-    <div class="stat-sub">Measured endpoints across ${{CONCEPTS.filter(x => x.rows.length > 0).length}} physiological domains.</div>
-  </div>
-  <div class="stat-card">
-    <div class="stat-label">Awaiting Human Audit</div>
-    <div class="stat-value" style="color:var(--accent)">${{unverified}}</div>
-    <div class="stat-sub">Papers marked ⏳ — help verify our number extractions!</div>
-  </div>
-`;
-
-const SYSTEM_GUIDES = [
-  {{
-    slug: "vo2max",
-    icon: "🫀",
-    name: "Aerobic Engine (VO2max)",
-    blurb: "How much oxygen your heart and lungs can deliver at full gas — and how endurance training expands your aerobic ceiling over weeks and months.",
-  }},
-  {{
-    slug: "mitochondria",
-    icon: "⚡",
-    name: "Cellular Power Plants (Mitochondria)",
-    blurb: "Easy volume builds more mitochondrial mass (Vv_mito), high intensity sharpens mitochondrial quality (Q_mito), and excessive overload damages them.",
-  }},
-  {{
-    slug: "lactate-power",
-    icon: "🔥",
-    name: "Lactate, Threshold & Pacing",
-    blurb: "Lactate isn't waste — it's fuel shuttled between fast and slow fibres. Your threshold power is where lactate production finally outruns clearance.",
-  }},
-  {{
-    slug: "hypertrophy",
-    icon: "💪",
-    name: "Muscle Size & Strength",
-    blurb: "Heavy tension grows muscle fibres and strength, while adding mass dilutes mitochondrial density unless aerobic volume keeps pace.",
-  }},
-  {{
-    slug: "acute-bioenergetics",
-    icon: "🔋",
-    name: "Second-by-Second Muscle Energy",
-    blurb: "ATP, phosphocreatine (PCr), glycogen, and calcium signaling — the acute biochemistry that separates a 30-second sprint from a 2-hour steady effort.",
-  }},
-  {{
-    slug: "sleep-recovery",
-    icon: "😴",
-    name: "Recovery, Glycogen & Overreaching",
-    blurb: "Why piling on more training eventually backfires: muscle glycogen depletion, sleep restriction, and whole-body metabolic ceilings.",
-  }},
-];
-
-const conceptBySlug = Object.fromEntries(CONCEPTS.map(x => [x.slug, x]));
-document.getElementById("system-grid").innerHTML = SYSTEM_GUIDES.map(g => {{
-  const sec = conceptBySlug[g.slug] || {{ rows: [] }};
-  const total = sec.rows.length;
-  const passCount = sec.rows.filter(r => r.passed).length;
-  const badgeCls = total === 0 ? "badge-muted" : (passCount === total ? "badge-pass" : "badge-open");
-  const badgeText = total === 0 ? "Coming soon" : `${{passCount}} / ${{total}} passing`;
-  return `<div class="system-card">
-    <div class="system-top">
-      <div class="system-title"><span>${{g.icon}}</span><span>${{esc(g.name)}}</span></div>
-      <span class="badge ${{badgeCls}}">${{badgeText}}</span>
-    </div>
-    <p class="system-body">${{esc(g.blurb)}}</p>
-    <div class="system-foot">
-      <span style="color:var(--muted)">${{total}} checks</span>
-      <a href="./evidence.html#concept-${{g.slug}}">Inspect papers →</a>
-    </div>
-  </div>`;
-}}).join("");
-
-// Dynamic spotlights: prefer recognizable training studies if present, else pick first 3 with records
-const PREFERRED_SPOTLIGHTS = [
-  "botella_2025_mict_vs_sit_individual",
-  "bergman_1999_training_lactate_kinetics",
-  "dohlmann_2018_hit_intrinsic_mito",
-  "filipas_2022_pyramidal_vs_polarized",
-];
-const byId = Object.fromEntries(CATALOG.map(p => [p.paper_id, p]));
-const chosen = [];
-for (const id of PREFERRED_SPOTLIGHTS) {{
-  if (byId[id] && (byId[id].records || []).length > 0) chosen.push(byId[id]);
-  if (chosen.length >= 3) break;
-}}
-if (chosen.length < 3) {{
-  for (const p of CATALOG) {{
-    if (chosen.length >= 3) break;
-    if (!chosen.includes(p) && (p.records || []).length > 0) chosen.push(p);
-  }}
-}}
-
-document.getElementById("spotlight-grid").innerHTML = chosen.map(p => {{
-  const rec = (p.records || []).find(r => typeof r.model_value === "number") || p.records[0];
-  const isPass = p.status === "passed" || p.status === "resolved_discrepancy";
-  const badge = isPass
-    ? `<span class="badge badge-pass">✅ Passing</span>`
-    : `<span class="badge badge-open">🎯 Open Target</span>`;
-  const modelStr = fmtFriendly(rec.model_value, rec.unit);
-  const empStr = fmtFriendly(rec.reported_value, rec.unit);
-  const litRef = META.lit_commit || "main";
-  const paperUrl = `${{litUrl}}/blob/${{litRef}}/papers/${{p.paper_id}}/paper.md`;
-  return `<div class="spotlight-card">
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-      <span class="spotlight-meta">${{esc(p.authors || p.paper_id)}} (${{esc(p.year || "")}})</span>
-      ${{badge}}
-    </div>
-    <div class="spotlight-title">${{esc(p.title || p.paper_id)}}</div>
-    <div class="spotlight-row">
-      <div>
-        <div style="color:var(--muted);font-size:0.74rem;text-transform:uppercase;letter-spacing:0.04em">Sample check</div>
-        <div class="mono" style="font-size:0.79rem;margin-top:2px;word-break:break-word">${{esc(rec.param_key || rec.model_param)}}</div>
-      </div>
-      <div class="spotlight-nums">
-        <div style="text-align:right">
-          <div style="color:var(--muted);font-size:0.72rem">Model</div>
-          <strong>${{esc(modelStr)}}</strong>
-        </div>
-        <div style="text-align:right">
-          <div style="color:var(--muted);font-size:0.72rem">Study</div>
-          <span>${{esc(empStr)}}</span>
-        </div>
-      </div>
-    </div>
-    <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.83rem;margin-top:auto">
-      <a href="${{paperUrl}}">Read paper notes</a>
-      <a href="./evidence.html?q=${{encodeURIComponent(p.paper_id)}}">View all checks →</a>
-    </div>
-  </div>`;
-}}).join("") || `<div style="color:var(--muted)">No studies loaded yet.</div>`;
-
-const modelCommitHtml = META.model_commit
-  ? `<a href="${{modelUrl}}/commit/${{META.model_commit}}"><code>${{shortSha(META.model_commit)}}</code></a>`
-  : `<code>local</code>`;
-const litCommitHtml = META.lit_commit
-  ? `<a href="${{litUrl}}/commit/${{META.lit_commit}}"><code>${{shortSha(META.lit_commit)}}</code></a>`
-  : `<code>local</code>`;
-document.getElementById("home-provenance").innerHTML = `
-  <span>Model: <strong>${{esc(META.model_name)}}</strong> <code>v${{esc(SC.wob_human_physiology_version)}}</code> @ ${{modelCommitHtml}}</span>
-  <span>Literature: ${{litCommitHtml}}</span>
-  <span>Built: <code>${{esc((SC.generated_at || "").slice(0, 19).replace("T", " "))}} UTC</code></span>
-  <span>JSON: <a href="./data/scorecard.json">scorecard</a> · <a href="./data/catalog.json">catalog</a> · <a href="./data/distributional.json">distributional</a></span>
-`;
-document.getElementById("home-footer-links").innerHTML = `
-  <a href="${{modelUrl}}">Model Repo</a> ·
-  <a href="${{litUrl}}">Literature Repo</a> ·
-  <a href="${{litUrl}}/issues/new?title=${{encodeURIComponent('New empirical paper / dataset suggestion')}}">Submit Paper</a>
-`;
-</script>
+<p>Redirecting to <a href="./evidence.html">{model_name} Empirical Evidence Dashboard</a>…</p>
 </body>
 </html>
 """
 
 
-def _render_evidence_html(payload: Dict[str, Any]) -> str:
+def _render_evidence_html(
+    payload: Dict[str, Any],
+    *,
+    has_home: bool = False,
+    cta_url: Optional[str] = None,
+    cta_label: Optional[str] = None,
+) -> str:
     data_json = _safe_json_for_script(payload)
     model_name = payload["meta"]["model_name"]
-    nav = _render_nav_html(model_name, "evidence")
+    nav = _render_nav_html(model_name, "evidence", has_home=has_home, cta_url=cta_url, cta_label=cta_label)
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -1200,10 +823,16 @@ renderPapers();
 """
 
 
-def _render_distributional_html(payload: Dict[str, Any]) -> str:
+def _render_distributional_html(
+    payload: Dict[str, Any],
+    *,
+    has_home: bool = False,
+    cta_url: Optional[str] = None,
+    cta_label: Optional[str] = None,
+) -> str:
     data_json = _safe_json_for_script(payload)
     model_name = payload["meta"]["model_name"]
-    nav = _render_nav_html(model_name, "distributional")
+    nav = _render_nav_html(model_name, "distributional", has_home=has_home, cta_url=cta_url, cta_label=cta_label)
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -1389,11 +1018,19 @@ def build_site(
     model_commit: Optional[str] = None,
     lit_commit: Optional[str] = None,
     distributional: Optional[Dict[str, Any]] = None,
+    cta_url: Optional[str] = None,
+    cta_label: Optional[str] = None,
 ) -> Path:
-    """Write a self-contained static HTML evidence site + JSON data artifacts into output_dir."""
+    """Inject static HTML evidence dashboards and JSON data artifacts into output_dir.
+
+    Preserves any existing ``index.html`` owned by the model repository; writes a
+    minimal redirect to ``evidence.html`` only when no ``index.html`` is present.
+    """
     output_dir.mkdir(parents=True, exist_ok=True)
     data_dir = output_dir / "data"
     data_dir.mkdir(parents=True, exist_ok=True)
+
+    has_custom_index = (output_dir / "index.html").is_file()
 
     resolved_model_commit = model_commit or scorecard.get("model_commit")
     resolved_lit_commit = lit_commit or scorecard.get("lit_commit")
@@ -1444,12 +1081,23 @@ def build_site(
         json.dumps(distributional or {}, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
     )
+    (data_dir / "site_data.json").write_text(
+        json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
 
-    (output_dir / "index.html").write_text(_render_home_html(payload), encoding="utf-8")
-    (output_dir / "evidence.html").write_text(_render_evidence_html(payload), encoding="utf-8")
+    if not has_custom_index:
+        (output_dir / "index.html").write_text(_render_redirect_index_html(model_name), encoding="utf-8")
+    (output_dir / "evidence.html").write_text(
+        _render_evidence_html(payload, has_home=has_custom_index, cta_url=cta_url, cta_label=cta_label),
+        encoding="utf-8",
+    )
     dist_page_payload = {
         "meta": payload["meta"],
         "distributional": distributional,
     }
-    (output_dir / "distributional.html").write_text(_render_distributional_html(dist_page_payload), encoding="utf-8")
-    return output_dir / "index.html"
+    (output_dir / "distributional.html").write_text(
+        _render_distributional_html(dist_page_payload, has_home=has_custom_index, cta_url=cta_url, cta_label=cta_label),
+        encoding="utf-8",
+    )
+    return output_dir / ("index.html" if has_custom_index else "evidence.html")

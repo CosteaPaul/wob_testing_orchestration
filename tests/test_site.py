@@ -85,9 +85,16 @@ def test_site_generation_and_mc_commit_tracking(tmp_path: Path):
     assert (site_mc / "index.html").is_file()
     assert (site_mc / "evidence.html").is_file()
     assert (site_mc / "distributional.html").is_file()
+    assert (site_mc / "data" / "site_data.json").is_file()
+    # Without a model-owned index.html, build_site writes a minimal redirect to evidence.html
     home_html = (site_mc / "index.html").read_text(encoding="utf-8")
     assert "./evidence.html" in home_html
-    assert "https://webofbees.com" in home_html
+    assert "webofbees.com" not in home_html
+    ev_html = (site_mc / "evidence.html").read_text(encoding="utf-8")
+    assert "Guide &amp; Overview" not in ev_html
+    site_data = json.loads((site_mc / "data" / "site_data.json").read_text(encoding="utf-8"))
+    assert site_data["meta"]["model_commit"] == "aaa111122223333"
+    assert len(site_data["concepts"]) > 0
     dist_payload = json.loads((site_mc / "data" / "distributional.json").read_text(encoding="utf-8"))
     assert dist_payload["model_commit"] == "aaa111122223333"
     assert dist_payload["lit_commit"] == "lit999988887777"
@@ -116,15 +123,25 @@ def test_site_generation_and_mc_commit_tracking(tmp_path: Path):
     assert dist_fast["model_commit"] == "aaa111122223333"
     assert "aaa111122223333" in (site_fast / "distributional.html").read_text(encoding="utf-8")
 
-    # 3. Standalone build-site from existing JSON files
+    # 3. Standalone build-site preserves a model-owned index.html and wires nav + optional CTA
     site_standalone = tmp_path / "site_standalone"
+    site_standalone.mkdir()
+    custom_home = "<!DOCTYPE html><html><body>Custom model landing page</body></html>"
+    (site_standalone / "index.html").write_text(custom_home, encoding="utf-8")
     rc3 = wob_lit_main([
         "build-site",
         "--scorecard", str(sc_path),
         "--catalog", str(cat_path),
         "--distributional-report", str(dist_json),
         "--out-dir", str(site_standalone),
+        "--cta-url", "https://example.com/app",
+        "--cta-label", "Launch App ↗",
     ])
     assert rc3 == 0
-    assert (site_standalone / "index.html").is_file()
+    assert (site_standalone / "index.html").read_text(encoding="utf-8") == custom_home
+    assert (site_standalone / "evidence.html").is_file()
     assert (site_standalone / "distributional.html").is_file()
+    ev_custom = (site_standalone / "evidence.html").read_text(encoding="utf-8")
+    assert "Guide &amp; Overview" in ev_custom
+    assert 'href="https://example.com/app"' in ev_custom
+    assert "Launch App ↗" in ev_custom
