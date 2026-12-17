@@ -56,6 +56,10 @@ def test_classify_concept_domains():
     assert classify_concept("Dynamic(adaptation.ant): Dohlmann_6wk_VO2_max_scale_fold") == "vo2max"
     assert classify_concept("Dynamic(adaptation.ant): Dohlmann_6wk_legs_Vv_mito_fold") == "mitochondria"
     assert classify_concept("Dynamic: % drop in [B_lactate] post-training") == "lactate-power"
+    assert (
+        classify_concept("Dynamic: % drop in [B_lactate] post-training at same absolute 65% pre-VO2peak power")
+        == "lactate-power"
+    )
     assert classify_concept("M_legs_Slow_A_CSA") == "hypertrophy"
     assert classify_concept("H_HR_max") == "cardiac"
     assert classify_concept("[M_Fast_PCr] + [M_Fast_Cr]") == "acute-bioenergetics"
@@ -79,7 +83,11 @@ def test_site_generation_and_mc_commit_tracking(tmp_path: Path):
     ])
     assert rc == 0
     assert (site_mc / "index.html").is_file()
+    assert (site_mc / "evidence.html").is_file()
     assert (site_mc / "distributional.html").is_file()
+    home_html = (site_mc / "index.html").read_text(encoding="utf-8")
+    assert "./evidence.html" in home_html
+    assert "https://webofbees.com" in home_html
     dist_payload = json.loads((site_mc / "data" / "distributional.json").read_text(encoding="utf-8"))
     assert dist_payload["model_commit"] == "aaa111122223333"
     assert dist_payload["lit_commit"] == "lit999988887777"
