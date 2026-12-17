@@ -5,6 +5,7 @@ from pathlib import Path
 import yaml
 
 from wob_testing.cli import main as wob_lit_main
+from wob_testing.compiler import collect_observations
 from wob_testing.schema import lint_paper_dir
 
 
@@ -13,6 +14,7 @@ def _make_paper(
     paper_id: str,
     passed: bool = True,
     open_discrepancy: bool = False,
+    deferred: bool = False,
 ) -> Path:
     pdir = base_dir / "papers" / paper_id
     pdir.mkdir(parents=True)
@@ -52,6 +54,8 @@ def _make_paper(
     }
     if open_discrepancy:
         meta["model_discrepancy"] = {"status": "open", "notes": "Known open mechanistic compression target"}
+    if deferred:
+        meta["model_discrepancy"] = {"status": "deferred", "notes": "Not currently comparable"}
     (pdir / "numbers.yaml").write_text(yaml.safe_dump(meta, sort_keys=False), encoding="utf-8")
 
     (pdir / "test_paper.py").write_text(
@@ -106,6 +110,20 @@ def test_runner_distinguishes_open_discrepancy_vs_regression(tmp_path: Path):
     _make_paper(pack_b, "gamma_2025_broken", passed=False, open_discrepancy=False)
     rc_fail = wob_lit_main(["run", str(pack_a), str(pack_b)])
     assert rc_fail == 1
+
+
+def test_deferred_paper_is_skipped_and_reported(tmp_path: Path):
+    pdir = _make_paper(tmp_path, "doe_2025_deferred", passed=False, deferred=True)
+    report = tmp_path / "REPORT.md"
+    scorecard = tmp_path / "scorecard.json"
+
+    assert wob_lit_main(["run", str(tmp_path), "--report", str(report), "--scorecard", str(scorecard)]) == 0
+    result = json.loads(scorecard.read_text(encoding="utf-8"))
+    assert result["counts"]["deferred"] == 1
+    assert result["deferred_papers"] == ["doe_2025_deferred"]
+    assert "DEFERRED" in report.read_text(encoding="utf-8")
+
+    assert collect_observations([tmp_path]) == []
 
 
 def test_compile_candidate_priors_cli(tmp_path: Path):

@@ -1,12 +1,14 @@
 """CLI entrypoint (`wob-lit`) for linting, running, indexing, and compiling literature packs."""
 
 import argparse
+import json
 from pathlib import Path
 import sys
-from typing import Sequence
+from typing import Any, Dict, Optional, Sequence
 
 from wob_testing.compiler import compile_candidate_priors
 from wob_testing.report import (
+    build_distributional_report,
     build_literature_catalog,
     build_scorecard,
     generate_markdown_report,
@@ -14,6 +16,17 @@ from wob_testing.report import (
 )
 from wob_testing.runner import run_literature_suite
 from wob_testing.schema import lint_suite
+from wob_testing.site import build_site
+
+
+def _load_optional_json(path: Optional[Path]) -> Optional[Dict[str, Any]]:
+    if path is None or not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) and data else None
+    except Exception:
+        return None
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -35,6 +48,30 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_run.add_argument("--report", type=Path, default=None, help="Optional path to write Markdown REPORT.md.")
     p_run.add_argument("--scorecard", type=Path, default=None, help="Optional path to write scorecard.json.")
     p_run.add_argument("--catalog", type=Path, default=None, help="Optional path to write literature_catalog.json.")
+    p_run.add_argument("--distributional-report", type=Path, default=None, help="Optional path to write distributional.json.")
+    p_run.add_argument("--distributional-cache", type=Path, default=None, help="Optional prior distributional.json to carry forward when --distributional is not set.")
+    p_run.add_argument("--site-dir", type=Path, default=None, help="Optional directory to render the static HTML evidence site.")
+    p_run.add_argument("--model-name", default="wob-human-physiology", help="Display name of the evaluated model.")
+    p_run.add_argument("--model-repo", default="CosteaPaul/wob_human_physiology", help="GitHub owner/repo for the model.")
+    p_run.add_argument("--model-commit", default=None, help="Git commit SHA of the evaluated model.")
+    p_run.add_argument("--lit-repo", default="CosteaPaul/wob_literature", help="GitHub owner/repo for the literature pack.")
+    p_run.add_argument("--lit-commit", default=None, help="Git commit SHA of the literature pack.")
+    p_run.add_argument(
+        "--no-fail-on-regression",
+        action="store_true",
+        help="Exit 0 even when regressions are detected (useful when publishing a live status dashboard).",
+    )
+
+    p_site = sub.add_parser("build-site", help="Render static HTML evidence site from existing scorecard + catalog JSON.")
+    p_site.add_argument("--scorecard", type=Path, required=True, help="Path to scorecard.json.")
+    p_site.add_argument("--catalog", type=Path, required=True, help="Path to literature_catalog.json.")
+    p_site.add_argument("--out-dir", type=Path, required=True, help="Output directory for static HTML site.")
+    p_site.add_argument("--distributional-report", type=Path, default=None, help="Optional distributional.json (current or cached).")
+    p_site.add_argument("--model-name", default="wob-human-physiology", help="Display name of the evaluated model.")
+    p_site.add_argument("--model-repo", default="CosteaPaul/wob_human_physiology", help="GitHub owner/repo for the model.")
+    p_site.add_argument("--model-commit", default=None, help="Git commit SHA of the evaluated model.")
+    p_site.add_argument("--lit-repo", default="CosteaPaul/wob_literature", help="GitHub owner/repo for the literature pack.")
+    p_site.add_argument("--lit-commit", default=None, help="Git commit SHA of the literature pack.")
 
     p_cat = sub.add_parser("build-catalog", help="Run suite and write compact literature_catalog.json.")
     p_cat.add_argument("paths", nargs="+", type=Path, help="One or more literature repo/pack paths.")
@@ -64,13 +101,25 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.cmd in ("run", "build-catalog"):
         paper_f = getattr(args, "paper", [])
         dist_f = getattr(args, "distributional", False)
+        model_commit = getattr(args, "model_commit", None)
+        model_repo = getattr(args, "model_repo", None)
+        lit_commit = getattr(args, "lit_commit", None)
+        lit_repo = getattr(args, "lit_repo", None)
         outcomes = run_literature_suite(args.paths, paper_filter=paper_f, run_distributional=dist_f)
-        sc = build_scorecard(outcomes)
+        sc = build_scorecard(
+            outcomes,
+            model_commit=model_commit,
+            model_repo=model_repo,
+            lit_commit=lit_commit,
+            lit_repo=lit_repo,
+            distributional_included=dist_f,
+        )
         c = sc["counts"]
         print(
-            f"Evaluated {sc['total_papers']} paper(s) against wob-human-physiology ({sc['wob_human_physiology_version']}): "
+            f"Processed {sc['total_papers']} paper(s) against wob-human-physiology ({sc['wob_human_physiology_version']}): "
             f"{c['passed']} passed, {c['resolved_discrepancy']} newly resolved, "
-            f"{c['open_discrepancy']} tracked open targets, {c['regression']} regressions."
+            f"{c['open_discrepancy']} tracked open targets, {c['deferred']} deferred, "
+            f"{c['regression']} regressions."
         )
         for o in outcomes:
             if o.status == "regression":
@@ -92,6 +141,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 for rec in o.structural_records:
                     if not rec.get("passed", False):
                         print(f"    Failed structural check: {rec.get('constraint_id', 'unknown')}")
+            elif o.status == "deferred":
+                print(f"  [DEFERRED]    {o.paper_id}: {o.discrepancy_note or 'not evaluated'}")
 
         if args.cmd == "build-catalog":
             write_json(build_literature_catalog(outcomes), args.out)
@@ -104,10 +155,60 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.scorecard is not None:
             write_json(sc, args.scorecard)
             print(f"Wrote scorecard -> {args.scorecard}")
-        if args.catalog is not None:
-            write_json(build_literature_catalog(outcomes), args.catalog)
+        catalog_data = build_literature_catalog(outcomes) if (args.catalog is not None or args.site_dir is not None) else None
+        if args.catalog is not None and catalog_data is not None:
+            write_json(catalog_data, args.catalog)
             print(f"Wrote catalog -> {args.catalog}")
-        return 1 if c["regression"] > 0 else 0
+
+        dist_data: Optional[Dict[str, Any]] = None
+        if dist_f:
+            dist_data = build_distributional_report(
+                outcomes,
+                model_commit=model_commit,
+                model_repo=model_repo,
+                lit_commit=lit_commit,
+                lit_repo=lit_repo,
+            )
+            if args.distributional_report is not None:
+                write_json(dist_data, args.distributional_report)
+                print(f"Wrote distributional report -> {args.distributional_report}")
+        elif args.distributional_cache is not None:
+            dist_data = _load_optional_json(args.distributional_cache)
+
+        if args.site_dir is not None and catalog_data is not None:
+            idx = build_site(
+                scorecard=sc,
+                catalog=catalog_data,
+                output_dir=args.site_dir,
+                model_name=args.model_name,
+                model_repo=args.model_repo,
+                lit_repo=args.lit_repo,
+                model_commit=model_commit,
+                lit_commit=lit_commit,
+                distributional=dist_data,
+            )
+            print(f"Wrote static evidence site -> {idx}")
+        if c["regression"] > 0 and not getattr(args, "no_fail_on_regression", False):
+            return 1
+        return 0
+
+    if args.cmd == "build-site":
+        sc = json.loads(args.scorecard.read_text(encoding="utf-8"))
+        catalog_data = json.loads(args.catalog.read_text(encoding="utf-8"))
+        dist_data = _load_optional_json(args.distributional_report)
+        idx = build_site(
+            scorecard=sc,
+            catalog=catalog_data,
+            output_dir=args.out_dir,
+            model_name=args.model_name,
+            model_repo=args.model_repo,
+            lit_repo=args.lit_repo,
+            model_commit=args.model_commit,
+            lit_commit=args.lit_commit,
+            distributional=dist_data,
+        )
+        print(f"Wrote static evidence site -> {idx}")
+        return 0
 
     if args.cmd == "compile-priors":
         counts = compile_candidate_priors(args.paths, args.out)

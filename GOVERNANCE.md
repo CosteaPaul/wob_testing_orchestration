@@ -19,3 +19,9 @@ When a verified, high-quality paper genuinely breaks the current `wob_human_phys
 - **Never** reject the paper from `wob_literature`, and **never** widen CIs to fake a pass.
 - Record `model_discrepancy: {status: "open", notes: "..."}` in `numbers.yaml`.
 - `wob-lit run` tracks it under **Open Compression Targets** on the scorecard without failing literature CI, and flags **`RESOLVED!`** as soon as a future `wob_human_physiology` release compresses the underlying mechanism.
+
+Use `model_discrepancy: {status: "deferred", notes: "..."}` when a study is
+temporarily not comparable to the model's declared resolution. Deferred papers
+remain in the literature pack and reports, but `wob-lit run` skips their checks
+and `wob-lit compile-priors` excludes their observations until the mapping is
+resolved. This is not a judgment on study quality.

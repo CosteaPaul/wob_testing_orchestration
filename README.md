@@ -14,7 +14,9 @@ Separating the mechanistic ODEs (`wob_human_physiology`), the referee rules (`wo
 
 Paper status includes quantitative and structural checks. Unexpected exceptions are
 regressions even for a paper with a known discrepancy; an assertion failure on a known
-open target remains open. Distributional checks run only with `--distributional`.
+open target remains open. Papers marked `model_discrepancy.status: deferred` remain in
+the catalog but are skipped by the runner and prior compiler. Distributional checks
+run only with `--distributional`.
 Catalogs are optional generated reports, not model inputs.
 Open-target tracking is currently paper-level: inspect its failed checks and errors
 for additional failures rather than assuming they were all previously known.
@@ -31,10 +33,20 @@ wob-lit run ../wob_literature \
   --scorecard ./scorecard.json \
   --catalog ./literature_catalog.json
 
-# 3. Run including Monte Carlo PIT Kolmogorov-Smirnov calibration suites:
-wob-lit run ../wob_literature --paper pataky_2025_hiit_vs_rt_individual --distributional
+# 3. Run including Monte Carlo PIT Kolmogorov-Smirnov calibration suites & static Pages site:
+wob-lit run ../wob_literature \
+  --distributional \
+  --distributional-report ./distributional.json \
+  --site-dir ./_site
 
-# 4. Deliberately compile a candidate priors.yaml for human inspection (never automatic!):
+# 4. Rebuild static HTML evidence site from existing JSON artifacts:
+wob-lit build-site \
+  --scorecard ./scorecard.json \
+  --catalog ./literature_catalog.json \
+  --distributional-report ./distributional.json \
+  --out-dir ./_site
+
+# 5. Deliberately compile a candidate priors.yaml for human inspection (never automatic!):
 wob-lit compile-priors ../wob_literature --out ./candidate_priors.yaml
 ```
 

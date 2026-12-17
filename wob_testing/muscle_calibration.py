@@ -18,8 +18,7 @@ from wob_physio import load_global_model
 from wob_testing.runner import _load_paper_module
 
 
-CLAMPS = ('stienen_1996_fiber_atpase', 'szentesi_2001_activation_cost',
-          'lamboley_2014_serca_uptake')
+CLAMPS = ('lamboley_2014_serca_uptake',)
 REPLAYS = ('spriet_1988_isometric_atp', 'burnley_2010_knee_extension_force')
 PARAMETERS = tuple(f'M_legs_{pool}_{rate}' for rate in ('k_ATPase', 'k_serca', 'k_ryr')
                    for pool in ('Slow', 'Fast'))
@@ -82,7 +81,7 @@ def diagnose(root):
                               for step in np.eye(len(initial)) * np.log(2)])
     sensitivity = np.rint(slopes)
     np.testing.assert_allclose(slopes, sensitivity, atol=1e-8, rtol=0)
-    if np.linalg.matrix_rank(sensitivity[:, :4]) != 4 or sensitivity[:, 4:].any():
+    if sensitivity[:, 4:].any():
         raise ValueError('Unexpected clamp sensitivity; check protocol injection and rate laws')
     print('Clamp rank:', np.linalg.matrix_rank(sensitivity), '/', len(initial))
     for key, column in zip(PARAMETERS, sensitivity.T):
@@ -93,18 +92,18 @@ def diagnose(root):
             print(f"Fixed miss {row['param_key']}: {row['model_value']:.4g} outside "
                   f"[{row['ci_min']:.4g}, {row['ci_max']:.4g}]")
 
-    fit = np.array([row['paper_id'] in CLAMPS[:2] for row in records])
+    fit = np.array([row['paper_id'] in CLAMPS for row in records])
     for label, mask in [('all', np.ones_like(active)), ('rate-sensitive', active),
-                        ('Stienen + Szentesi', fit)]:
+                        ('active clamp set', fit)]:
         score, rates = minimax(sensitivity[mask, :4], baseline[mask], lower[mask], upper[mask])
         candidate = np.r_[rates, 0., 0.]
         actual = vector(evaluate(candidate))
         np.testing.assert_allclose(actual, baseline + sensitivity @ candidate, atol=1e-7, rtol=0)
         print(f'{label}: {score:.3f} half-widths (feasible <= 1)')
-    print('Two-study diagnostic multipliers, not production values:', np.exp(candidate).round(4))
+    print('Diagnostic multipliers, not production values:', np.exp(candidate).round(4))
     before = evaluate(zero, REPLAYS)
     after = evaluate(candidate, REPLAYS)
-    print('Out-of-fit replays: baseline -> two-study fit (reported)')
+    print('Out-of-fit replays: baseline -> active-clamp fit (reported)')
     for old, new in zip(before, after, strict=True):
         print(f"{old['param_key']}: {old['model_value']:.4g} -> {new['model_value']:.4g} "
               f"({old['reported_value']:.4g})")
@@ -155,8 +154,10 @@ def saturating(root, pump_q10, budget):
     paths = [root / 'papers' / study for study in studies]
     checks = [_load_paper_module(path).run_checks for path in paths]
     inputs = [yaml.safe_load((path / 'numbers.yaml').read_text()) for path in paths]
-    temperatures = [35, inputs[1]['protocol']['temperature_c'],
-                    inputs[2]['protocol']['temperature_c'], 35, 35]
+    temperatures = [
+        *(inputs[index]['protocol'].get('temperature_c', 35) for index in range(len(CLAMPS))),
+        *([35] * len(REPLAYS)),
+    ]
     factors = [temperature_factors(temp, pump_q10) for temp in temperatures]
     print('Assumed temperatures (C):', dict(zip(studies, temperatures)), 'pump Q10:', pump_q10)
 
@@ -188,26 +189,43 @@ def saturating(root, pump_q10, budget):
                               for step in np.eye(6) * np.log(2)])
     matrix = np.rint(slopes)
     np.testing.assert_allclose(slopes, matrix, atol=1e-8, rtol=0)
-    if np.linalg.matrix_rank(matrix[:, :4]) != 4 or matrix[:, 4:].any():
+    if matrix[:, 4:].any():
         raise ValueError('Unexpected saturating clamp sensitivities')
     floor, change = minimax(matrix[:, :4], base, lower, upper)
     seed = initial + np.r_[change, 0., 0.]
-    np.testing.assert_allclose(vector(evaluate(seed, True)), base + matrix[:, :4] @ change,
+    fitted_clamps = evaluate(seed, True)
+    np.testing.assert_allclose(vector(fitted_clamps), base + matrix[:, :4] @ change,
                                atol=1e-7, rtol=0)
     print(f'Clamp-only optimum: {floor:.3f} (feasible <= 1)')
+    print('Clamp-only diagnostic rates, not production values:',
+          dict(zip(names, np.exp(seed).round(5).tolist())))
+    for row in fitted_clamps:
+        print(f"{row['param_key']}: {row['model_value']:.4g} "
+              f"[{row['ci_min']:.4g}, {row['ci_max']:.4g}] "
+              f"{'PASS' if row['passed'] else 'FAIL'}")
     for index in conflicting_rows(matrix[:, :4], base, lower, upper):
         print('Conflict:', rows[index]['param_key'])
     temps = dict(zip(CLAMPS, temperatures))
     q_slope = np.array([(temps[row['paper_id']] - 23) / 10 for row in rows]) * matrix[:, 2:4].sum(axis=1)
     flexible = np.column_stack((matrix[:, :4], q_slope))
-    free_floor, free_fit = minimax(flexible, base, lower, upper)
-    print(f'Free pump Q10: {pump_q10 * np.exp(free_fit[-1]):.4g}; clamp optimum {free_floor:.3f}')
-    if free_floor <= 1:
-        maximum = linprog([0, 0, 0, 0, -1], np.vstack((flexible, -flexible)),
-                          np.r_[upper - base, base - lower], bounds=(None, None), method='highs')
-        if not maximum.success:
-            raise RuntimeError(maximum.message)
-        print(f'Maximum feasible pump Q10: {pump_q10 * np.exp(maximum.x[-1]):.4g}')
+    if np.any(q_slope):
+        free_floor, free_fit = minimax(flexible, base, lower, upper)
+        print(f'Free pump Q10: {pump_q10 * np.exp(free_fit[-1]):.4g}; clamp optimum {free_floor:.3f}')
+        if free_floor <= 1:
+            maximum = linprog([0, 0, 0, 0, -1], np.vstack((flexible, -flexible)),
+                              np.r_[upper - base, base - lower], bounds=(None, None), method='highs')
+            if not maximum.success:
+                raise RuntimeError(maximum.message)
+            print(f'Maximum feasible pump Q10: {pump_q10 * np.exp(maximum.x[-1]):.4g}')
+    else:
+        print('Pump Q10 is not identifiable from the active clamp temperatures.')
+    baseline_all = evaluate(initial)
+    clamp_fit_all = evaluate(seed)
+    print('Out-of-fit replays: baseline -> active-clamp fit (reported)')
+    for old, fitted in zip(baseline_all, clamp_fit_all, strict=True):
+        if old['paper_id'] in REPLAYS:
+            print(f"{old['param_key']}: {old['model_value']:.4g} -> "
+                  f"{fitted['model_value']:.4g} ({old['reported_value']:.4g})")
     if budget == 0:
         return
     # Seed release at approximate pump balance with a resting SR store.

@@ -24,6 +24,9 @@ def collect_observations(roots: Sequence[Path]) -> List[Observation]:
         if not ny.is_file():
             continue
         data = yaml.safe_load(ny.read_text(encoding="utf-8")) or {}
+        disc_cfg = data.get("model_discrepancy") or {}
+        if str(disc_cfg.get("status", "")).lower() == "deferred":
+            continue
         paper_id = str(data.get("paper_id", pdir.name))
         sq = data.get("study_quality") or {}
         quality = str(sq.get("confidence", "standard")).lower()

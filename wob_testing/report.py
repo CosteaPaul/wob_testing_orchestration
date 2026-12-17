@@ -16,16 +16,54 @@ def _physio_version() -> str:
         return "local"
 
 
-def build_scorecard(outcomes: Sequence[PaperRunOutcome]) -> Dict[str, Any]:
-    counts = {"passed": 0, "resolved_discrepancy": 0, "open_discrepancy": 0, "regression": 0}
+def _sanitize_json(val: Any) -> Any:
+    """Recursively convert values to compact JSON-safe primitives, omitting bulky raw sample arrays."""
+    if val is None or isinstance(val, (bool, int, str)):
+        return val
+    if isinstance(val, float):
+        if val != val or val in (float("inf"), float("-inf")):
+            return None
+        return round(val, 6)
+    if hasattr(val, "item") and callable(val.item):
+        return _sanitize_json(val.item())
+    if isinstance(val, dict):
+        out: Dict[str, Any] = {}
+        for k, v in val.items():
+            if str(k) in ("pit_values", "samples"):
+                continue
+            out[str(k)] = _sanitize_json(v)
+        return out
+    if isinstance(val, (list, tuple)):
+        return [_sanitize_json(x) for x in val]
+    return str(val)
+
+
+def build_scorecard(
+    outcomes: Sequence[PaperRunOutcome],
+    *,
+    model_commit: Optional[str] = None,
+    model_repo: Optional[str] = None,
+    lit_commit: Optional[str] = None,
+    lit_repo: Optional[str] = None,
+    distributional_included: bool = False,
+) -> Dict[str, Any]:
+    counts = {
+        "passed": 0,
+        "resolved_discrepancy": 0,
+        "open_discrepancy": 0,
+        "deferred": 0,
+        "regression": 0,
+    }
     for o in outcomes:
         counts[o.status] = counts.get(o.status, 0) + 1
-    return {
+    sc: Dict[str, Any] = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "wob_human_physiology_version": _physio_version(),
+        "distributional_included": bool(distributional_included),
         "total_papers": len(outcomes),
         "counts": counts,
         "regressions": [o.paper_id for o in outcomes if o.status == "regression"],
+        "deferred_papers": [o.paper_id for o in outcomes if o.status == "deferred"],
         "open_discrepancies": [
             {
                 "paper_id": o.paper_id,
@@ -40,6 +78,71 @@ def build_scorecard(outcomes: Sequence[PaperRunOutcome]) -> Dict[str, Any]:
             if o.status == "open_discrepancy"
         ],
         "resolved_discrepancies": [o.paper_id for o in outcomes if o.status == "resolved_discrepancy"],
+    }
+    if model_commit:
+        sc["model_commit"] = model_commit
+    if model_repo:
+        sc["model_repo"] = model_repo
+    if lit_commit:
+        sc["lit_commit"] = lit_commit
+    if lit_repo:
+        sc["lit_repo"] = lit_repo
+    return sc
+
+
+def build_distributional_report(
+    outcomes: Sequence[PaperRunOutcome],
+    *,
+    model_commit: Optional[str] = None,
+    model_repo: Optional[str] = None,
+    lit_commit: Optional[str] = None,
+    lit_repo: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Build a compact JSON report of Monte Carlo / PIT-KS distributional checks with commit provenance."""
+    papers: List[Dict[str, Any]] = []
+    passed_count = 0
+    failed_count = 0
+    for o in outcomes:
+        if not o.distributional_attempted and o.distributional_result is None:
+            continue
+        m = o.meta
+        res = o.distributional_result
+        err = o.distributional_error
+        passed = err is None and res is not None and bool(res.get("passed", True))
+        if passed:
+            passed_count += 1
+        else:
+            failed_count += 1
+        kind = "other"
+        if isinstance(res, dict):
+            if "arms" in res:
+                kind = "mc_interval"
+            elif "per_endpoint" in res or "post_pooled_ks_p" in res:
+                kind = "pit_ks"
+        papers.append({
+            "paper_id": o.paper_id,
+            "title": m.get("title"),
+            "authors": m.get("authors"),
+            "year": m.get("year"),
+            "journal": m.get("journal"),
+            "status": o.status,
+            "passed": passed,
+            "error": err,
+            "kind": kind,
+            "discrepancy_note": o.discrepancy_note,
+            "result": _sanitize_json(res) if res is not None else None,
+        })
+    return {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "wob_human_physiology_version": _physio_version(),
+        "model_repo": model_repo,
+        "model_commit": model_commit,
+        "lit_repo": lit_repo,
+        "lit_commit": lit_commit,
+        "total_distributional_papers": len(papers),
+        "passed_count": passed_count,
+        "failed_count": failed_count,
+        "papers": papers,
     }
 
 
@@ -60,18 +163,28 @@ def build_literature_catalog(outcomes: Sequence[PaperRunOutcome]) -> List[Dict[s
             "human_verified": bool(m.get("human_verified", False)),
             "study_quality": sq.get("confidence", "standard"),
             "status": o.status,
+            "error_message": o.error_message,
             "discrepancy_note": o.discrepancy_note,
             "records": [
                 {
                     "param_key": r.get("param_key"),
                     "model_param": r.get("model_param"),
-                    "model_value": r.get("model_value"),
-                    "reported_value": r.get("reported_value"),
-                    "ci": [r.get("ci_min"), r.get("ci_max")],
+                    "model_value": _sanitize_json(r.get("model_value")),
+                    "reported_value": _sanitize_json(r.get("reported_value")),
+                    "reported_se": _sanitize_json(r.get("reported_se")),
+                    "ci": [_sanitize_json(r.get("ci_min")), _sanitize_json(r.get("ci_max"))],
                     "unit": r.get("unit"),
                     "passed": bool(r.get("passed", False)),
                 }
                 for r in o.records
+            ],
+            "structural_records": [
+                {
+                    "constraint_id": sr.get("constraint_id"),
+                    "passed": bool(sr.get("passed", False)),
+                    "observed": str(sr.get("observed", "")),
+                }
+                for sr in o.structural_records
             ],
         })
     return catalog
@@ -95,6 +208,7 @@ def generate_markdown_report(
         f"- **Passing:** `{c['passed'] + c['resolved_discrepancy']}` "
         f"(`{c['resolved_discrepancy']}` newly resolved discrepancies)",
         f"- **Tracked Open Compression Targets:** `{c['open_discrepancy']}`",
+        f"- **Deferred Papers:** `{c['deferred']}`",
         f"- **Unexpected Regressions:** `{c['regression']}`",
         "- Distributional checks are optional (`--distributional`); their results are not detailed here.",
         "- Open-target status is paper-level and does not distinguish new failures within an already-open paper.",
@@ -109,6 +223,7 @@ def generate_markdown_report(
         "passed": "✅ PASS",
         "resolved_discrepancy": "🎉 RESOLVED",
         "open_discrepancy": "🎯 OPEN TARGET",
+        "deferred": "⏸ DEFERRED",
         "regression": "❌ REGRESSION",
     }
 

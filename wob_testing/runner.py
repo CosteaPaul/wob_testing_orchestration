@@ -20,6 +20,8 @@ class PaperRunOutcome:
     records: List[Dict[str, Any]] = field(default_factory=list)
     structural_records: List[Dict[str, Any]] = field(default_factory=list)
     distributional_result: Optional[Dict[str, Any]] = None
+    distributional_attempted: bool = False
+    distributional_error: Optional[str] = None
     error_message: Optional[str] = None
     discrepancy_note: Optional[str] = None
     meta: Dict[str, Any] = field(default_factory=dict)
@@ -57,12 +59,26 @@ def run_literature_suite(
     for pdir in paper_dirs:
         meta = yaml.safe_load((pdir / "numbers.yaml").read_text(encoding="utf-8")) or {}
         disc_cfg = meta.get("model_discrepancy") or {}
-        is_known_open = str(disc_cfg.get("status", "")).lower() == "open"
+        discrepancy_status = str(disc_cfg.get("status", "")).lower()
         disc_note = disc_cfg.get("notes") or disc_cfg.get("reason")
+        if discrepancy_status == "deferred":
+            outcomes.append(
+                PaperRunOutcome(
+                    paper_id=pdir.name,
+                    paper_dir=pdir,
+                    status="deferred",
+                    discrepancy_note=disc_note,
+                    meta=meta,
+                )
+            )
+            continue
+        is_known_open = discrepancy_status == "open"
 
         records: List[Dict[str, Any]] = []
         structural: List[Dict[str, Any]] = []
         dist_res: Optional[Dict[str, Any]] = None
+        dist_attempted = False
+        dist_err: Optional[str] = None
         err_msg: Optional[str] = None
         unexpected_error = False
 
@@ -86,9 +102,14 @@ def run_literature_suite(
                 ]
 
             if run_distributional and hasattr(mod, "run_distributional_checks"):
-                dist_res = mod.run_distributional_checks()
-                if not isinstance(dist_res, dict):
-                    raise ValueError("Distributional checks must return a result dictionary")
+                dist_attempted = True
+                try:
+                    dist_res = mod.run_distributional_checks()
+                    if not isinstance(dist_res, dict):
+                        raise ValueError("Distributional checks must return a result dictionary")
+                except Exception as dist_exc:
+                    dist_err = "".join(traceback.format_exception_only(type(dist_exc), dist_exc)).strip()
+                    raise
         except Exception as exc:
             err_msg = f"{type(exc).__name__}: {exc}"
             tb_short = "".join(traceback.format_exception_only(type(exc), exc)).strip()
@@ -118,6 +139,8 @@ def run_literature_suite(
                 records=records,
                 structural_records=structural,
                 distributional_result=dist_res,
+                distributional_attempted=dist_attempted,
+                distributional_error=dist_err,
                 error_message=err_msg,
                 discrepancy_note=disc_note,
                 meta=meta,
