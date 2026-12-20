@@ -71,7 +71,7 @@ def _make_paper(
     return pdir
 
 
-def test_lint_blocks_pdf_bloat_and_antimony_files(tmp_path: Path):
+def test_lint_allows_pdf_and_blocks_antimony_files(tmp_path: Path):
     pdir = _make_paper(tmp_path, "doe_2025_clean")
     assert lint_paper_dir(pdir, strict_abstract=True).ok
 
@@ -79,7 +79,8 @@ def test_lint_blocks_pdf_bloat_and_antimony_files(tmp_path: Path):
     (pdir / "hack.ant").write_text("model x() end", encoding="utf-8")
     res = lint_paper_dir(pdir)
     assert not res.ok
-    assert len(res.errors) == 2
+    assert len(res.errors) == 1
+    assert "hack.ant" in res.errors[0]
 
 
 def test_runner_distinguishes_open_discrepancy_vs_regression(tmp_path: Path):

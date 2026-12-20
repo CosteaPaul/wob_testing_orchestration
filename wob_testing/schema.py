@@ -17,7 +17,7 @@ REQUIRED_YAML_KEYS = {
     "parameters",
 }
 
-FORBIDDEN_EXTENSIONS = {".pdf", ".tif", ".tiff", ".mp4", ".mov", ".avi", ".zip", ".tar", ".gz", ".ant"}
+FORBIDDEN_EXTENSIONS = {".tif", ".tiff", ".mp4", ".mov", ".avi", ".zip", ".tar", ".gz", ".ant"}
 MAX_FILE_BYTES = 2 * 1024 * 1024  # 2 MB cap per file so 100k-paper git repos stay fast
 
 
@@ -123,6 +123,8 @@ def lint_paper_dir(paper_dir: Path, strict_abstract: bool = False) -> LintResult
 
     for f in paper_dir.rglob("*"):
         if not f.is_file() or "__pycache__" in f.parts or "__marimo__" in f.parts:
+            continue
+        if f.suffix.lower() == ".pdf":
             continue
         if f.name == "priors.yaml" or f.suffix.lower() in FORBIDDEN_EXTENSIONS:
             res.errors.append(
