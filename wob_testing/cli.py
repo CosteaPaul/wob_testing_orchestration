@@ -45,6 +45,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_run.add_argument("paths", nargs="+", type=Path, help="One or more literature repo/pack paths.")
     p_run.add_argument("--paper", action="append", default=[], help="Restrict to specific paper_id(s).")
     p_run.add_argument("--distributional", action="store_true", help="Also run MC PIT KS distributional checks.")
+    p_run.add_argument("--workers", type=int, default=1, help="Parallel worker processes (0 = auto CPU count; >1 enables live streaming).")
+    p_run.add_argument("--stream", action="store_true", help="Stream per-paper progress and failures live as they finish.")
     p_run.add_argument("--report", type=Path, default=None, help="Optional path to write Markdown REPORT.md.")
     p_run.add_argument("--scorecard", type=Path, default=None, help="Optional path to write scorecard.json.")
     p_run.add_argument("--catalog", type=Path, default=None, help="Optional path to write literature_catalog.json.")
@@ -80,6 +82,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_cat = sub.add_parser("build-catalog", help="Run suite and write compact literature_catalog.json.")
     p_cat.add_argument("paths", nargs="+", type=Path, help="One or more literature repo/pack paths.")
     p_cat.add_argument("--out", type=Path, required=True, help="Output JSON path.")
+    p_cat.add_argument("--workers", type=int, default=1, help="Parallel worker processes (0 = auto CPU count).")
 
     p_comp = sub.add_parser(
         "compile-priors",
@@ -105,11 +108,46 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.cmd in ("run", "build-catalog"):
         paper_f = getattr(args, "paper", [])
         dist_f = getattr(args, "distributional", False)
+        workers = getattr(args, "workers", 1)
+        stream = bool(getattr(args, "stream", False) or workers != 1)
         model_commit = getattr(args, "model_commit", None)
         model_repo = getattr(args, "model_repo", None)
         lit_commit = getattr(args, "lit_commit", None)
         lit_repo = getattr(args, "lit_repo", None)
-        outcomes = run_literature_suite(args.paths, paper_filter=paper_f, run_distributional=dist_f)
+
+        def _format_failure_detail(o) -> str:
+            parts = []
+            if o.error_message:
+                parts.append(o.error_message)
+            for rec in o.records:
+                if not rec.get("passed", False):
+                    mv = rec.get("model_value")
+                    mv_s = f"{mv:.4g}" if isinstance(mv, (int, float)) else str(mv)
+                    parts.append(f"{rec.get('param_key', '?')}={mv_s} outside [{rec.get('ci_min')}, {rec.get('ci_max')}]")
+            for sr in o.structural_records:
+                if not sr.get("passed", False):
+                    parts.append(f"STRUCT:{sr.get('constraint_id', '?')} ({sr.get('observed', '')})")
+            return " | ".join(parts) or "check failed"
+
+        def _on_outcome(o, done: int, total: int) -> None:
+            if not stream:
+                return
+            qtag = f" [quality={o.study_quality}]" if o.study_quality not in ("standard", "high", "") else ""
+            if o.status == "regression":
+                label = "LOW-QUAL FAIL" if o.study_quality in ("low", "trash") else "REGRESSION"
+                print(f"  [{label}]{qtag} ({done}/{total}) {o.paper_id}: {_format_failure_detail(o)}", flush=True)
+            elif o.status == "resolved_discrepancy":
+                print(f"  [RESOLVED!]   ({done}/{total}) {o.paper_id}: previously open discrepancy now passes!", flush=True)
+            elif done % 25 == 0 or done == total:
+                print(f"  ... progress {done}/{total}", flush=True)
+
+        outcomes = run_literature_suite(
+            args.paths,
+            paper_filter=paper_f,
+            run_distributional=dist_f,
+            workers=workers,
+            on_outcome=_on_outcome if stream else None,
+        )
         sc = build_scorecard(
             outcomes,
             model_commit=model_commit,
@@ -119,20 +157,18 @@ def main(argv: Sequence[str] | None = None) -> int:
             distributional_included=dist_f,
         )
         c = sc["counts"]
+        low_qual_regs = sum(1 for o in outcomes if o.status == "regression" and o.study_quality in ("low", "trash"))
         print(
             f"Processed {sc['total_papers']} paper(s) against wob-human-physiology ({sc['wob_human_physiology_version']}): "
             f"{c['passed']} passed, {c['resolved_discrepancy']} newly resolved, "
             f"{c['open_discrepancy']} tracked open targets, {c['deferred']} deferred, "
-            f"{c['regression']} regressions."
+            f"{c['regression']} regressions ({low_qual_regs} low-quality)."
         )
         for o in outcomes:
             if o.status == "regression":
-                failed_constraints = [
-                    str(s.get("constraint_id", "unnamed structural check"))
-                    for s in o.structural_records if not s.get("passed", False)
-                ]
-                detail = o.error_message or ", ".join(failed_constraints) or "check failed"
-                print(f"  [REGRESSION]  {o.paper_id}: {detail}", file=sys.stderr)
+                qtag = f" [quality={o.study_quality}]" if o.study_quality not in ("standard", "high", "") else ""
+                label = "LOW-QUAL FAIL" if o.study_quality in ("low", "trash") else "REGRESSION"
+                print(f"  [{label}]{qtag}  {o.paper_id}: {_format_failure_detail(o)}", file=sys.stderr)
             elif o.status == "resolved_discrepancy":
                 print(f"  [RESOLVED!]   {o.paper_id}: previously open discrepancy now passes!")
             elif o.status == "open_discrepancy":
