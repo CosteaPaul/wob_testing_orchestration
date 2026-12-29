@@ -11,7 +11,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 import yaml
 
 from wob_physio import load_global_model
-from wob_testing.schema import discover_paper_dirs
+from wob_testing.schema import discover_paper_dirs, has_primary_source, paper_tier
 
 _WORKER_MODEL = None
 _WORKER_ROWING_CACHE: Dict[str, Any] = {}
@@ -30,6 +30,7 @@ class PaperRunOutcome:
     error_message: Optional[str] = None
     discrepancy_note: Optional[str] = None
     study_quality: str = "standard"
+    tier: str = "longitudinal"
     meta: Dict[str, Any] = field(default_factory=dict)
 
 
@@ -73,6 +74,7 @@ def _run_single_paper(
     disc_note = disc_cfg.get("notes") or disc_cfg.get("reason")
     qual_cfg = meta.get("study_quality") or {}
     study_quality = str(qual_cfg.get("confidence", "standard") or "standard").lower()
+    tier = paper_tier(meta)
 
     if discrepancy_status == "deferred" or study_quality == "trash":
         note = disc_note or qual_cfg.get("caveat") or qual_cfg.get("notes") or "Excluded (study_quality=trash)"
@@ -82,6 +84,17 @@ def _run_single_paper(
             status="deferred",
             discrepancy_note=note,
             study_quality=study_quality,
+            tier=tier,
+            meta=meta,
+        )
+    if not has_primary_source(meta):
+        return PaperRunOutcome(
+            paper_id=pdir.name,
+            paper_dir=pdir,
+            status="deferred",
+            discrepancy_note="Awaiting full-text extraction with source locator",
+            study_quality=study_quality,
+            tier=tier,
             meta=meta,
         )
     is_known_open = discrepancy_status == "open"
@@ -162,6 +175,7 @@ def _run_single_paper(
         error_message=err_msg,
         discrepancy_note=disc_note,
         study_quality=study_quality,
+        tier=tier,
         meta=meta,
     )
 
@@ -174,6 +188,7 @@ def _worker_entry(args):
 def run_literature_suite(
     roots: Sequence[Path],
     paper_filter: Sequence[str] = (),
+    tier_filter: Sequence[str] = (),
     run_distributional: bool = False,
     workers: int = 1,
     on_outcome: Optional[Callable[[PaperRunOutcome, int, int], None]] = None,
@@ -184,7 +199,7 @@ def run_literature_suite(
     parallel across worker processes and invokes ``on_outcome(outcome, done, total)``
     as each paper completes, returning results sorted in deterministic discovery order.
     """
-    paper_dirs = discover_paper_dirs(roots, paper_filter=paper_filter)
+    paper_dirs = discover_paper_dirs(roots, paper_filter=paper_filter, tier_filter=tier_filter)
     total = len(paper_dirs)
     if workers == 0:
         workers = min(12, os.cpu_count() or 1)

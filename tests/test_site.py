@@ -24,6 +24,7 @@ def _make_dist_paper(base_dir: Path, paper_id: str) -> Path:
         "doi": "10.1000/synth",
         "url": "https://doi.org/10.1000/synth",
         "human_verified": True,
+        "source_evidence": {"kind": "primary_dataset", "locator": "Participant file, baseline"},
         "parameters": {
             "vo2_fold": {
                 "model_params": ["VO2_max_scale"],

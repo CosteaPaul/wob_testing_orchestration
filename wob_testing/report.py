@@ -161,6 +161,7 @@ def build_literature_catalog(outcomes: Sequence[PaperRunOutcome]) -> List[Dict[s
             "doi": m.get("doi"),
             "url": m.get("url"),
             "human_verified": bool(m.get("human_verified", False)),
+            "source_evidence": m.get("source_evidence"),
             "study_quality": sq.get("confidence", "standard"),
             "status": o.status,
             "error_message": o.error_message,
@@ -173,6 +174,7 @@ def build_literature_catalog(outcomes: Sequence[PaperRunOutcome]) -> List[Dict[s
                     "reported_value": _sanitize_json(r.get("reported_value")),
                     "reported_se": _sanitize_json(r.get("reported_se")),
                     "ci": [_sanitize_json(r.get("ci_min")), _sanitize_json(r.get("ci_max"))],
+                    "criterion": r.get("criterion"),
                     "unit": r.get("unit"),
                     "passed": bool(r.get("passed", False)),
                 }
@@ -190,10 +192,18 @@ def build_literature_catalog(outcomes: Sequence[PaperRunOutcome]) -> List[Dict[s
     return catalog
 
 
+def _allowed(record: Dict[str, Any]) -> str:
+    lo, hi = record.get("ci_min"), record.get("ci_max")
+    if lo is None or hi is None:
+        return record.get("criterion") or "n/a"
+    return f"[{lo}, {hi}]"
+
+
 def generate_markdown_report(
     outcomes: Sequence[PaperRunOutcome],
     output_path: Optional[Path] = None,
     paper_link_prefix: str = "./papers",
+    model_commit: Optional[str] = None,
 ) -> str:
     """Compile Markdown confidence & discrepancy report across all evaluated papers."""
     sc = build_scorecard(outcomes)
@@ -202,7 +212,7 @@ def generate_markdown_report(
     lines = [
         "# Model vs. Literature Empirical Scorecard",
         "",
-        f"Evaluated against `wob-human-physiology` (`{sc['wob_human_physiology_version']}`).",
+        f"Evaluated against `wob-human-physiology` (`{model_commit or sc['wob_human_physiology_version']}`).",
         "",
         f"- **Total Papers:** `{sc['total_papers']}`",
         f"- **Passing:** `{c['passed'] + c['resolved_discrepancy']}` "
@@ -213,11 +223,47 @@ def generate_markdown_report(
         "- Distributional checks are optional (`--distributional`); their results are not detailed here.",
         "- Open-target status is paper-level and does not distinguish new failures within an already-open paper.",
         "",
+        "## Quantitative misses",
+        "",
+        "Signed gap from the nearest allowed bound (negative = low, positive = high). "
+        "Sorted by absolute gap divided by interval width, not statistical significance. "
+        "Structural checks are listed separately below.",
+        "",
+        "| Paper | Endpoint | Model | Reported | Allowed | Gap | Unit | Widths outside |",
+        "| :--- | :--- | ---: | ---: | :--- | ---: | :--- | ---: |",
+    ]
+    misses = []
+    for o in outcomes:
+        for r in o.records:
+            if r.get("passed"):
+                continue
+            value, lo, hi = (r.get(k) for k in ("model_value", "ci_min", "ci_max"))
+            gap_text = width_text = "n/a"
+            widths = -1.0
+            if all(isinstance(x, (int, float)) for x in (value, lo, hi)) and (value < lo or value > hi):
+                gap = value - (lo if value < lo else hi)
+                gap_text = f"{gap:+.4g}"
+                if hi > lo:
+                    widths = abs(gap) / (hi - lo)
+                    width_text = f"{widths:.3g}"
+            misses.append((widths, (
+                f"| [`{o.paper_id}`]({paper_link_prefix}/{o.paper_id}/numbers.yaml) "
+                f"| `{r.get('param_key') or r.get('model_param')}` | {_sanitize_json(value)} "
+                f"| {_sanitize_json(r.get('reported_value'))} | {_allowed(r)} "
+                f"| {gap_text} | {r.get('unit', '')} | {width_text} |"
+            )))
+    lines.extend(row for _, row in sorted(misses, reverse=True))
+    lines.extend([
+        "",
+        f"{len(misses)} quantitative misses; "
+        f"{sum(not s.get('passed') for o in outcomes for s in o.structural_records)} structural misses; "
+        f"{sum(bool(o.error_message) for o in outcomes)} execution errors or assertions.",
+        "",
         "## 1. Literature Sources & Validation Status",
         "",
         "| Paper | Citation | Study Quality | Human Verified | Status | Notes |",
         "| :--- | :--- | :---: | :---: | :---: | :--- |",
-    ]
+    ])
 
     badge_map = {
         "passed": "✅ PASS",
@@ -260,7 +306,7 @@ def generate_markdown_report(
             lines.append(
                 f"| `{o.paper_id}` | `{r.get('model_param', '')}` | `{mv_str}` "
                 f"| `{r.get('reported_value', '')}{se_str}` "
-                f"| `[{r.get('ci_min', '')}, {r.get('ci_max', '')}]` "
+                f"| `{_allowed(r)}` "
                 f"| {r.get('unit', '')} | {p_icon} |"
             )
 

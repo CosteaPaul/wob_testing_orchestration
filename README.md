@@ -16,7 +16,11 @@ Paper status includes quantitative and structural checks. Unexpected exceptions 
 regressions even for a paper with a known discrepancy; an assertion failure on a known
 open target remains open. Papers marked `model_discrepancy.status: deferred` remain in
 the catalog but are skipped by the runner and prior compiler. Distributional checks
-run only with `--distributional`.
+run only with `--distributional`. Both scoring and candidate prior compilation
+require `source_evidence: {kind: full_text, locator: "Table 2"}` in `numbers.yaml`.
+This attests to an extraction from the complete paper, including documented
+prior extractions. Use `primary_dataset` only for original data releases, not
+article abstracts. A DOI or `human_verified` alone is not evidence of full text.
 Catalogs are optional generated reports, not model inputs.
 Open-target tracking is currently paper-level: inspect its failed checks and errors
 for additional failures rather than assuming they were all previously known.

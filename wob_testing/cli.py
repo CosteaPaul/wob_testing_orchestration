@@ -15,7 +15,7 @@ from wob_testing.report import (
     write_json,
 )
 from wob_testing.runner import run_literature_suite
-from wob_testing.schema import lint_suite
+from wob_testing.schema import VALID_TIERS, lint_suite
 from wob_testing.site import build_site
 
 
@@ -39,11 +39,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_lint = sub.add_parser("lint", help="Validate folder structure, YAML schema, and anti-bloat rules.")
     p_lint.add_argument("paths", nargs="+", type=Path, help="One or more literature repo/pack paths.")
     p_lint.add_argument("--paper", action="append", default=[], help="Restrict to specific paper_id(s).")
+    p_lint.add_argument("--tier", action="append", default=[], choices=VALID_TIERS, help="Restrict to specific validation tier(s).")
     p_lint.add_argument("--strict-abstract", action="store_true", help="Fail if '## Verbatim Abstract' is missing.")
 
     p_run = sub.add_parser("run", help="Execute paper checks against wob-human-physiology.")
     p_run.add_argument("paths", nargs="+", type=Path, help="One or more literature repo/pack paths.")
     p_run.add_argument("--paper", action="append", default=[], help="Restrict to specific paper_id(s).")
+    p_run.add_argument("--tier", action="append", default=[], choices=VALID_TIERS, help="Restrict to specific validation tier(s).")
     p_run.add_argument("--distributional", action="store_true", help="Also run MC PIT KS distributional checks.")
     p_run.add_argument("--workers", type=int, default=1, help="Parallel worker processes (0 = auto CPU count; >1 enables live streaming).")
     p_run.add_argument("--stream", action="store_true", help="Stream per-paper progress and failures live as they finish.")
@@ -94,7 +96,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.cmd == "lint":
-        results = lint_suite(args.paths, paper_filter=args.paper, strict_abstract=args.strict_abstract)
+        results = lint_suite(args.paths, paper_filter=args.paper, tier_filter=args.tier, strict_abstract=args.strict_abstract)
         n_err = 0
         for r in results:
             for w in r.warnings:
@@ -107,6 +109,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.cmd in ("run", "build-catalog"):
         paper_f = getattr(args, "paper", [])
+        tier_f = getattr(args, "tier", [])
         dist_f = getattr(args, "distributional", False)
         workers = getattr(args, "workers", 1)
         stream = bool(getattr(args, "stream", False) or workers != 1)
@@ -144,6 +147,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         outcomes = run_literature_suite(
             args.paths,
             paper_filter=paper_f,
+            tier_filter=tier_f,
             run_distributional=dist_f,
             workers=workers,
             on_outcome=_on_outcome if stream else None,
@@ -190,7 +194,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 1 if c["regression"] > 0 else 0
 
         if args.report is not None:
-            generate_markdown_report(outcomes, output_path=args.report)
+            generate_markdown_report(outcomes, output_path=args.report, model_commit=model_commit)
             print(f"Wrote Markdown report -> {args.report}")
         if args.scorecard is not None:
             write_json(sc, args.scorecard)

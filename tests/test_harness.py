@@ -6,6 +6,8 @@ import yaml
 
 from wob_testing.cli import main as wob_lit_main
 from wob_testing.compiler import collect_observations
+from wob_testing.report import generate_markdown_report
+from wob_testing.runner import PaperRunOutcome
 from wob_testing.schema import lint_paper_dir
 
 
@@ -31,6 +33,7 @@ def _make_paper(
         "doi": "10.1000/test",
         "url": "https://doi.org/10.1000/test",
         "human_verified": True,
+        "source_evidence": {"kind": "full_text", "locator": "Table 1"},
         "parameters": {
             "vo2_check": {
                 "model_params": ["VO2max_rel"],
@@ -125,6 +128,36 @@ def test_deferred_paper_is_skipped_and_reported(tmp_path: Path):
     assert "DEFERRED" in report.read_text(encoding="utf-8")
 
     assert collect_observations([tmp_path]) == []
+
+
+def test_missing_full_text_defers_even_verified_open_papers(tmp_path: Path):
+    for i, evidence in enumerate([None, {"kind": "abstract", "locator": "Results"},
+                                  {"kind": "full_text", "locator": " "}]):
+        paper = _make_paper(tmp_path, f"pending_{i}", passed=False, open_discrepancy=True)
+        path = paper / "numbers.yaml"
+        meta = yaml.safe_load(path.read_text())
+        meta["source_evidence"] = evidence
+        path.write_text(yaml.safe_dump(meta))
+        (paper / "test_paper.py").write_text("raise RuntimeError('must not execute')")
+    score = tmp_path / "score.json"
+    assert wob_lit_main(["run", str(tmp_path), "--scorecard", str(score)]) == 0
+    assert json.loads(score.read_text())["counts"]["deferred"] == 3
+    assert collect_observations([tmp_path]) == []
+
+
+def test_report_orders_signed_misses_by_interval_width(tmp_path: Path):
+    outcome = PaperRunOutcome("study", tmp_path, "regression", records=[
+        dict(param_key="low", model_value=8, ci_min=10, ci_max=20, passed=False),
+        dict(param_key="high", model_value=3, ci_min=1, ci_max=2, passed=False),
+        dict(param_key="exact", model_value=2, ci_min=1, ci_max=1, passed=False),
+        dict(param_key="contrast", model_value=0, criterion="positive", passed=False),
+    ])
+    report = generate_markdown_report([outcome])
+    assert report.index("`high`") < report.index("`low`")
+    assert "[10, 20] | -2 |  | 0.2 |" in report
+    assert "[1, 2] | +1 |  | 1 |" in report
+    assert "[1, 1] | +1 |  | n/a |" in report
+    assert "positive | n/a" in report
 
 
 def test_compile_candidate_priors_cli(tmp_path: Path):

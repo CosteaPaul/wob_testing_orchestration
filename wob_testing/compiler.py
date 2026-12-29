@@ -11,7 +11,7 @@ from scipy.stats import norm
 import yaml
 
 from wob_physio import Observation, build_leaf_priors
-from wob_testing.schema import discover_paper_dirs
+from wob_testing.schema import discover_paper_dirs, has_primary_source
 
 _Z95 = float(norm.ppf(0.975))
 
@@ -25,7 +25,7 @@ def collect_observations(roots: Sequence[Path]) -> List[Observation]:
             continue
         data = yaml.safe_load(ny.read_text(encoding="utf-8")) or {}
         disc_cfg = data.get("model_discrepancy") or {}
-        if str(disc_cfg.get("status", "")).lower() == "deferred":
+        if not has_primary_source(data) or str(disc_cfg.get("status", "")).lower() == "deferred":
             continue
         paper_id = str(data.get("paper_id", pdir.name))
         sq = data.get("study_quality") or {}
